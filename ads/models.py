@@ -17,6 +17,8 @@ AD_SCREEN_CHOICES = (
     ('received_orders', _('Commandes reçues')),
     ('payments', _('Paiement')),
     ('notifications', _('Notifications')),
+    ('boutique', _('Boutique')),
+    ('boutique_cart', _('Boutique — panier')),
 )
 AD_SCREEN_KEYS = {key for key, _ in AD_SCREEN_CHOICES}
 
@@ -35,7 +37,8 @@ class Advertisement(PublicUUIDModel):
         verbose_name=_('Écrans'),
         help_text=_(
             'Liste des clés d\'écran : home, orders, grouping, tracking, '
-            'profile, transfer, received_orders, payments, notifications'
+            'profile, transfer, received_orders, payments, notifications, '
+            'boutique, boutique_cart'
         ),
     )
     starts_at = models.DateTimeField(

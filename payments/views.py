@@ -389,6 +389,7 @@ class PaymentViewSet(UUIDLookupMixin, viewsets.ReadOnlyModelViewSet):
         transfer_type = (request.data.get("type") or "").strip().lower()
         is_transfer = transfer_type == "money_transfer"
         is_expedition = transfer_type == "expedition"
+        is_shop = transfer_type == "shop"
         proof_image = request.FILES.get("proof_image") if is_transfer else None
         qr_image = request.FILES.get("qr_image") if is_transfer else None
         transfer_purpose = (request.data.get("purpose") or "").strip().lower() if is_transfer else ""
@@ -427,6 +428,7 @@ class PaymentViewSet(UUIDLookupMixin, viewsets.ReadOnlyModelViewSet):
 
         order = None
         expedition = None
+        shop_order = None
         amount = None
         meta = None
 
@@ -577,49 +579,103 @@ class PaymentViewSet(UUIDLookupMixin, viewsets.ReadOnlyModelViewSet):
                 },
             )
         else:
-            if not order_id:
-                return Response({"message": "order_id is required"}, status=status.HTTP_400_BAD_REQUEST)
-            try:
-                order = resolve_uuid_or_pk(
-                    Order.objects.filter(user=request.user),
-                    order_id,
-                )
-            except Order.DoesNotExist:
-                return Response({"message": "Order not found"}, status=status.HTTP_404_NOT_FOUND)
+            if is_shop:
+                shop_order_id = request.data.get("shop_order_id") or order_id
+                if not shop_order_id:
+                    return Response(
+                        {"message": "shop_order_id is required"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                from shop.models import ShopOrder, ShopOrderStatus
 
-            if order.status.lower() not in {"pending", "processing"}:
-                return Response(
-                    {"message": "Cette commande n'est plus payable."},
-                    status=status.HTTP_400_BAD_REQUEST,
+                try:
+                    shop_order = resolve_uuid_or_pk(
+                        ShopOrder.objects.filter(user=request.user),
+                        shop_order_id,
+                    )
+                except ShopOrder.DoesNotExist:
+                    return Response(
+                        {"message": "Shop order not found"},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+                if shop_order.status != ShopOrderStatus.PENDING_PAYMENT:
+                    return Response(
+                        {"message": "Cette commande boutique n'est plus payable."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if shop_order.total <= 0:
+                    return Response(
+                        {"message": "Montant boutique invalide."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if shop_order.payments.filter(status="completed").exists():
+                    return Response(
+                        {"message": "Cette commande boutique est déjà payée."},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                service_usd = Decimal(str(shop_order.total))
+                pricing = BusinessSettings.load()
+                service_amount, fx_rate, transfer_currency = _convert_usd_amount(
+                    service_usd,
+                    request.data.get("currency") or "USD",
+                    pricing,
                 )
-            if not order.quote_ready or order.total_amount <= 0:
-                return Response(
-                    {"message": "Le devis n'est pas encore prêt."},
-                    status=status.HTTP_400_BAD_REQUEST,
+                amount, meta = _with_processing_fee(
+                    service_amount,
+                    {
+                        "type": "shop",
+                        "shop_order_id": shop_order.pk,
+                        "amount_usd": str(service_usd),
+                        "service_amount_usd": str(service_usd),
+                        "exchange_rate": str(fx_rate),
+                        "currency": transfer_currency,
+                        "fulfillment_mode": shop_order.fulfillment_mode,
+                    },
                 )
-            if order.payments.filter(status="completed").exists():
-                return Response(
-                    {"message": "Cette commande est déjà payée."},
-                    status=status.HTTP_409_CONFLICT,
+            elif not order_id:
+                return Response({"message": "order_id is required"}, status=status.HTTP_400_BAD_REQUEST)
+            else:
+                try:
+                    order = resolve_uuid_or_pk(
+                        Order.objects.filter(user=request.user),
+                        order_id,
+                    )
+                except Order.DoesNotExist:
+                    return Response({"message": "Order not found"}, status=status.HTTP_404_NOT_FOUND)
+
+                if order.status.lower() not in {"pending", "processing"}:
+                    return Response(
+                        {"message": "Cette commande n'est plus payable."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if not order.quote_ready or order.total_amount <= 0:
+                    return Response(
+                        {"message": "Le devis n'est pas encore prêt."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if order.payments.filter(status="completed").exists():
+                    return Response(
+                        {"message": "Cette commande est déjà payée."},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                service_usd = Decimal(str(order.total_amount))
+                pricing = BusinessSettings.load()
+                service_amount, fx_rate, transfer_currency = _convert_usd_amount(
+                    service_usd,
+                    request.data.get("currency") or "USD",
+                    pricing,
                 )
-            service_usd = Decimal(str(order.total_amount))
-            pricing = BusinessSettings.load()
-            service_amount, fx_rate, transfer_currency = _convert_usd_amount(
-                service_usd,
-                request.data.get("currency") or "USD",
-                pricing,
-            )
-            amount, meta = _with_processing_fee(
-                service_amount,
-                {
-                    "type": "order",
-                    "order_id": order.pk,
-                    "amount_usd": str(service_usd),
-                    "service_amount_usd": str(service_usd),
-                    "exchange_rate": str(fx_rate),
-                    "currency": transfer_currency,
-                },
-            )
+                amount, meta = _with_processing_fee(
+                    service_amount,
+                    {
+                        "type": "order",
+                        "order_id": order.pk,
+                        "amount_usd": str(service_usd),
+                        "service_amount_usd": str(service_usd),
+                        "exchange_rate": str(fx_rate),
+                        "currency": transfer_currency,
+                    },
+                )
 
         # SasPay pour commandes / expéditions / transferts en ligne.
         # Exception QR société : pas de checkout, validation admin sur preuve.
@@ -647,7 +703,7 @@ class PaymentViewSet(UUIDLookupMixin, viewsets.ReadOnlyModelViewSet):
             method_code == "card"
             and not is_transfer
             and not live_saspay
-            and (order is not None or expedition is not None)
+            and (order is not None or expedition is not None or shop_order is not None)
         )
 
         def _reuse_pending(pending: Payment) -> bool:
@@ -784,6 +840,68 @@ class PaymentViewSet(UUIDLookupMixin, viewsets.ReadOnlyModelViewSet):
                         phone_number=phone_number or None,
                         provider_raw_response=meta,
                     )
+            elif shop_order is not None:
+                from shop.models import ShopOrder
+
+                shop_order = ShopOrder.objects.select_for_update().get(pk=shop_order.pk)
+                if shop_order.payments.filter(status="completed").exists():
+                    return Response(
+                        {"message": "Cette commande boutique est déjà payée."},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                pending_payment = (
+                    shop_order.payments.filter(status="pending")
+                    .select_for_update()
+                    .first()
+                )
+                if pending_payment is not None:
+                    if not _reuse_pending(pending_payment):
+                        return Response(
+                            {
+                                "message": "Un paiement est déjà en attente pour cette commande boutique.",
+                            },
+                            status=status.HTTP_409_CONFLICT,
+                        )
+                    payment = pending_payment
+                    payment.method = method
+                    payment.phone_number = phone_number or payment.phone_number
+                    payment.amount = amount
+                    payment.currency = transfer_currency
+                    payment.payment_url = None
+                    payment.external_id = None
+                    if meta:
+                        prev = (
+                            payment.provider_raw_response
+                            if isinstance(payment.provider_raw_response, dict)
+                            else {}
+                        )
+                        merged = dict(prev)
+                        merged.update(meta)
+                        payment.provider_raw_response = merged
+                    payment.save(
+                        update_fields=[
+                            "method",
+                            "phone_number",
+                            "amount",
+                            "currency",
+                            "payment_url",
+                            "external_id",
+                            "provider_raw_response",
+                            "updated_at",
+                        ]
+                    )
+                else:
+                    payment = Payment.objects.create(
+                        user=request.user,
+                        shop_order=shop_order,
+                        amount=amount,
+                        currency=transfer_currency,
+                        method=method,
+                        reference=f"SHP-{uuid.uuid4().hex[:10].upper()}",
+                        status="pending",
+                        phone_number=phone_number or None,
+                        provider_raw_response=meta,
+                    )
             else:
                 payment = Payment.objects.create(
                     user=request.user,
@@ -888,6 +1006,10 @@ class PaymentViewSet(UUIDLookupMixin, viewsets.ReadOnlyModelViewSet):
                     "updated_at",
                 ]
             )
+            if payment.shop_order_id:
+                from shop.services import mark_shop_order_paid
+
+                mark_shop_order_paid(payment.shop_order)
             message = "Paiement confirmé"
         elif method_code in MOBILE_MONEY_CODES:
             # DEV sans SasPay : USSD simulé (tests / local).
@@ -1159,6 +1281,14 @@ code{{color:#facc15}}
 
         payment.status = new_status
         payment.save(update_fields=["status", "updated_at"])
+
+        if new_status == "completed" and payment.shop_order_id:
+            try:
+                from shop.services import mark_shop_order_paid
+
+                mark_shop_order_paid(payment.shop_order)
+            except Exception:
+                logger.exception("mark_shop_order_paid failed payment=%s", payment.pk)
 
         meta = payment.provider_raw_response if isinstance(
             payment.provider_raw_response, dict

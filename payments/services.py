@@ -309,6 +309,17 @@ class PaymentService:
                     "updated_at",
                 ]
             )
+            if mapped == "completed" and getattr(payment, "shop_order_id", None):
+                try:
+                    from shop.services import mark_shop_order_paid
+
+                    mark_shop_order_paid(payment.shop_order)
+                except Exception:
+                    import logging
+
+                    logging.getLogger(__name__).exception(
+                        "mark_shop_order_paid failed payment=%s", payment.pk
+                    )
             return mapped
 
         payment.save(

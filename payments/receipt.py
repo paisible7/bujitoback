@@ -158,7 +158,56 @@ def _rounded_rect(c, x, y, w, h, r, fill=None, stroke=None, stroke_width=0.5):
     c.restoreState()
 
 
+_LOGO_MARK_READER: ImageReader | None = None
+_BRAND_LOGO_READER: ImageReader | None = None
+
+
+def _png_reader(path: Path) -> ImageReader | None:
+    """Charge un PNG officiel (ne pas supprimer le noir : lettres `buj` / `bu`)."""
+    if not path.is_file():
+        return None
+    try:
+        return ImageReader(str(path))
+    except Exception:
+        return None
+
+
+def _logo_mark_reader() -> ImageReader | None:
+    """Pastille officielle `bu.` (payments/assets/logo.png)."""
+    global _LOGO_MARK_READER
+    if _LOGO_MARK_READER is None:
+        _LOGO_MARK_READER = _png_reader(ASSETS / "logo.png")
+    return _LOGO_MARK_READER
+
+
+def _brand_wordmark_reader() -> ImageReader | None:
+    """Wordmark complet bujito. DIGITAL (brand_logo.png)."""
+    global _BRAND_LOGO_READER
+    if _BRAND_LOGO_READER is None:
+        for name in ("brand_logo.png", "bujito_wordmark.png"):
+            reader = _png_reader(ASSETS / name)
+            if reader is not None:
+                _BRAND_LOGO_READER = reader
+                break
+    return _BRAND_LOGO_READER
+
+
 def _draw_logo_mark(c, x, y, size=22):
+    reader = _logo_mark_reader()
+    if reader is not None:
+        # x,y = coin bas-gauche (comme le cercle fallback).
+        c.drawImage(
+            reader,
+            x,
+            y,
+            width=size,
+            height=size,
+            mask="auto",
+            preserveAspectRatio=True,
+            anchor="sw",
+        )
+        return
+    # Fallback vectoriel si l'asset manque en prod.
     c.setFillColor(YELLOW)
     c.circle(x + size / 2, y + size / 2, size / 2, fill=1, stroke=0)
     c.setFillColor(DARK)
@@ -167,6 +216,23 @@ def _draw_logo_mark(c, x, y, size=22):
 
 
 def _draw_brand(c, x, y, mark_size=22, title_size=14, light=True):
+    # En-tête sombre : wordmark officiel (fond noir = fond header).
+    wordmark = _brand_wordmark_reader() if light else None
+    if wordmark is not None and mark_size >= 20:
+        wm_h = mark_size + 10
+        wm_w = wm_h * (1070 / 500)
+        c.drawImage(
+            wordmark,
+            x,
+            y - 4,
+            width=wm_w,
+            height=wm_h,
+            mask="auto",
+            preserveAspectRatio=True,
+            anchor="sw",
+        )
+        return
+
     _draw_logo_mark(c, x, y, mark_size)
     c.setFont(_font(True), title_size)
     c.setFillColor(white if light else DARK)
@@ -615,11 +681,14 @@ def build_receipt_pdf(payment) -> bytes:
     verify_url = f"https://www.bujitodigital.com/verify/{receipt_no}"
     qr = _qr_image(verify_url)
     c.drawImage(qr, margin, foot_y - qr_size, qr_size, qr_size, mask="auto")
-    c.setFillColor(YELLOW)
-    c.circle(margin + qr_size / 2, foot_y - qr_size / 2, 5 * mm, fill=1, stroke=0)
-    c.setFillColor(DARK)
-    c.setFont(_font(True), 7)
-    c.drawCentredString(margin + qr_size / 2, foot_y - qr_size / 2 - 2, "bu.")
+    # Pastille logo officielle au centre du QR (maquette).
+    qr_logo = 10 * mm
+    _draw_logo_mark(
+        c,
+        margin + (qr_size - qr_logo) / 2,
+        foot_y - qr_size + (qr_size - qr_logo) / 2,
+        size=qr_logo,
+    )
 
     c.setFillColor(GREY_TEXT)
     c.setFont(_font(), 8)

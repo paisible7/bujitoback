@@ -67,6 +67,7 @@ INSTALLED_APPS = [
     'pricing.apps.PricingConfig',
     'ads.apps.AdsConfig',
     'reports.apps.ReportsConfig',
+    'shop.apps.ShopConfig',
 ]
 
 MIDDLEWARE = [

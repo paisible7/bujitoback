@@ -72,6 +72,14 @@ class Payment(PublicUUIDModel):
         related_name='payments',
         verbose_name=_("Expédition"),
     )
+    shop_order = models.ForeignKey(
+        'shop.ShopOrder',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='payments',
+        verbose_name=_("Commande boutique"),
+    )
     amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name=_("Montant"))
     currency = models.CharField(max_length=10, default='FCFA', verbose_name=_("Devise"))
     reference = models.CharField(max_length=100, unique=True, verbose_name=_("Référence"))

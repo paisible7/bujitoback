@@ -37,6 +37,7 @@ urlpatterns = [
     path('api/payments/', include('payments.urls')),
     path('api/pricing/', include('pricing.urls')),
     path('api/ads/', include('ads.urls')),
+    path('api/shop/', include('shop.urls')),
     path('api/admin/', include('reports.urls')),
     # Chat Service client (accessible client + admin)
     path('api/support-chat/', SupportChatView.as_view(), name='support-chat-me'),
