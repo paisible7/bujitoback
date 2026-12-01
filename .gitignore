@@ -15,6 +15,9 @@ staticfiles/
 
 # Environnement et Secrets
 .env
+.env.local
+.env.*.local
+!.env.example
 venv/
 env/
 ENV/
