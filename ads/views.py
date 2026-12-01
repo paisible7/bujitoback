@@ -26,6 +26,22 @@ def _uploaded_ad_image(request):
     return None
 
 
+def _uploaded_ad_video(request):
+    for field in ('video', 'advertisement_video', 'media'):
+        uploaded = request.FILES.get(field)
+        if uploaded is not None:
+            name = (getattr(uploaded, 'name', '') or '').lower()
+            content = (getattr(uploaded, 'content_type', '') or '').lower()
+            # Éviter de prendre une image si le champ s'appelle "media".
+            if field == 'media' and (
+                content.startswith('image/')
+                or name.endswith(('.jpg', '.jpeg', '.png', '.webp', '.gif'))
+            ):
+                continue
+            return uploaded
+    return None
+
+
 class AdvertisementListView(generics.ListAPIView):
     """Liste des affiches actives (clients + admin)."""
 
@@ -41,6 +57,10 @@ class AdvertisementListView(generics.ListAPIView):
         qs = qs.filter(is_active=True).filter(
             Q(starts_at__isnull=True) | Q(starts_at__lte=now),
             Q(ends_at__isnull=True) | Q(ends_at__gte=now),
+        )
+        # Au moins une image ou une vidéo.
+        qs = qs.filter(Q(image__isnull=False) | Q(video__isnull=False)).exclude(
+            Q(image='') & Q(video='')
         )
         screen = (self.request.query_params.get('screen') or '').strip().lower()
         if screen and screen in AD_SCREEN_KEYS:
@@ -60,8 +80,14 @@ class AdvertisementCreateView(APIView):
     def post(self, request):
         data = _as_plain_dict(request.data)
         uploaded_image = _uploaded_ad_image(request)
+        uploaded_video = _uploaded_ad_video(request)
         if uploaded_image is not None:
             data['image'] = uploaded_image
+        if uploaded_video is not None:
+            data['video'] = uploaded_video
+            # Une vidéo remplace l'image pour cette affiche.
+            if uploaded_image is None:
+                data['image'] = None
         if 'is_active' in data and isinstance(data.get('is_active'), str):
             data['is_active'] = data.get('is_active').lower() in (
                 '1', 'true', 'yes', 'on',
@@ -77,9 +103,9 @@ class AdvertisementCreateView(APIView):
             context={'request': request},
         )
         serializer.is_valid(raise_exception=True)
-        if not data.get('image'):
+        if not data.get('image') and not data.get('video'):
             return Response(
-                {'image': 'Image obligatoire.'},
+                {'media': 'Image ou vidéo obligatoire.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         ad = serializer.save()
@@ -105,8 +131,14 @@ class AdvertisementDetailView(APIView):
             return Response({'detail': 'Introuvable.'}, status=status.HTTP_404_NOT_FOUND)
         data = _as_plain_dict(request.data)
         uploaded_image = _uploaded_ad_image(request)
+        uploaded_video = _uploaded_ad_video(request)
         if uploaded_image is not None:
             data['image'] = uploaded_image
+            data['video'] = None
+        if uploaded_video is not None:
+            data['video'] = uploaded_video
+            if uploaded_image is None:
+                data['image'] = None
         if 'is_active' in data and isinstance(data.get('is_active'), str):
             data['is_active'] = data.get('is_active').lower() in (
                 '1', 'true', 'yes', 'on',

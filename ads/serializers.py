@@ -96,6 +96,8 @@ def _as_plain_dict(data):
 
 class AdvertisementSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
     image_url = serializers.SerializerMethodField()
+    video_url = serializers.SerializerMethodField()
+    media_type = serializers.SerializerMethodField()
     screens = ScreensField(required=False)
     starts_at = serializers.DateTimeField(
         required=False,
@@ -123,21 +125,57 @@ class AdvertisementSerializer(PublicUUIDSerializerMixin, serializers.ModelSerial
     class Meta:
         model = Advertisement
         fields = (
-            'id', 'title', 'image', 'image_url', 'sort_order',
-            'is_active', 'screens', 'starts_at', 'ends_at',
-            'created_at', 'updated_at',
+            'id',
+            'title',
+            'image',
+            'image_url',
+            'video',
+            'video_url',
+            'media_type',
+            'sort_order',
+            'is_active',
+            'screens',
+            'starts_at',
+            'ends_at',
+            'created_at',
+            'updated_at',
         )
-        read_only_fields = ('created_at', 'updated_at', 'image_url')
+        read_only_fields = (
+            'created_at',
+            'updated_at',
+            'image_url',
+            'video_url',
+            'media_type',
+        )
         extra_kwargs = {
             'image': {'write_only': True, 'required': False},
+            'video': {'write_only': True, 'required': False},
         }
 
     def get_image_url(self, obj):
+        if not obj.image:
+            return ''
         return absolute_media_url(
             obj.image,
             self.context.get('request'),
             label=f'Ad #{obj.pk}',
         )
+
+    def get_video_url(self, obj):
+        if not obj.video:
+            return ''
+        return absolute_media_url(
+            obj.video,
+            self.context.get('request'),
+            label=f'Ad video #{obj.pk}',
+        )
+
+    def get_media_type(self, obj):
+        if obj.video:
+            return 'video'
+        if obj.image:
+            return 'image'
+        return 'none'
 
     def validate(self, attrs):
         starts = attrs.get(
@@ -152,6 +190,38 @@ class AdvertisementSerializer(PublicUUIDSerializerMixin, serializers.ModelSerial
             raise serializers.ValidationError(
                 {'ends_at': 'La fin doit être après le début.'}
             )
+
+        image = attrs.get('image', serializers.empty)
+        video = attrs.get('video', serializers.empty)
+        has_new_image = image is not serializers.empty and image
+        has_new_video = video is not serializers.empty and video
+        if self.instance is None:
+            if not has_new_image and not has_new_video:
+                raise serializers.ValidationError(
+                    {'media': 'Image ou vidéo obligatoire.'}
+                )
+        else:
+            final_image = (
+                image
+                if image is not serializers.empty
+                else self.instance.image
+            )
+            final_video = (
+                video
+                if video is not serializers.empty
+                else self.instance.video
+            )
+            # Si on envoie une vidéo, on peut retirer l'image (et inversement).
+            if has_new_video and image is serializers.empty:
+                attrs['image'] = None
+                final_image = None
+            if has_new_image and video is serializers.empty:
+                attrs['video'] = None
+                final_video = None
+            if not final_image and not final_video:
+                raise serializers.ValidationError(
+                    {'media': 'Image ou vidéo obligatoire.'}
+                )
         return attrs
 
     def to_internal_value(self, data):
@@ -160,9 +230,10 @@ class AdvertisementSerializer(PublicUUIDSerializerMixin, serializers.ModelSerial
             mutable['starts_at'] = parse_optional_datetime(mutable.get('starts_at'))
         if 'ends_at' in mutable:
             mutable['ends_at'] = parse_optional_datetime(mutable.get('ends_at'))
-        # Image multipart : laisser le fichier tel quel
         if hasattr(data, 'get') and data.get('image') is not None:
             mutable['image'] = data.get('image')
+        if hasattr(data, 'get') and data.get('video') is not None:
+            mutable['video'] = data.get('video')
         return super().to_internal_value(mutable)
 
     def create(self, validated_data):

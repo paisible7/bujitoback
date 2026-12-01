@@ -27,7 +27,19 @@ class Advertisement(PublicUUIDModel):
     """Affiche publicitaire affichée en modal sur les écrans choisis."""
 
     title = models.CharField(max_length=200, blank=True, default='', verbose_name=_('Titre'))
-    image = models.ImageField(upload_to='ads/%Y/%m/', verbose_name=_('Image'))
+    image = models.ImageField(
+        upload_to='ads/%Y/%m/',
+        blank=True,
+        null=True,
+        verbose_name=_('Image'),
+    )
+    video = models.FileField(
+        upload_to='ads/videos/%Y/%m/',
+        blank=True,
+        null=True,
+        verbose_name=_('Vidéo'),
+        help_text=_('MP4 / WebM — affiché dans le même cadre que les images'),
+    )
     sort_order = models.PositiveIntegerField(default=0, verbose_name=_('Ordre'))
     is_active = models.BooleanField(default=True, verbose_name=_('Active'))
     # Ex. ["home", "tracking"]
