@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('ads', '0005_add_public_uuid'),
+        ('ads', '0007_alter_advertisement_screens'),
     ]
 
     operations = [
