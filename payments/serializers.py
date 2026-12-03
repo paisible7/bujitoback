@@ -26,6 +26,7 @@ class PaymentSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
     method = serializers.SerializerMethodField()
     order = serializers.SerializerMethodField()
     expedition = serializers.SerializerMethodField()
+    shop_order = serializers.SerializerMethodField()
     redirect_url = serializers.ReadOnlyField(source='payment_url')
     user_email = serializers.SerializerMethodField()
     client_name = serializers.SerializerMethodField()
@@ -33,6 +34,7 @@ class PaymentSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
     qr_image_url = serializers.SerializerMethodField()
     is_transfer = serializers.SerializerMethodField()
     is_expedition = serializers.SerializerMethodField()
+    is_shop = serializers.SerializerMethodField()
     beneficiary_name = serializers.SerializerMethodField()
     beneficiary_phone = serializers.SerializerMethodField()
     note = serializers.SerializerMethodField()
@@ -54,6 +56,7 @@ class PaymentSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
             'user',
             'order',
             'expedition',
+            'shop_order',
             'amount',
             'currency',
             'method',
@@ -67,6 +70,7 @@ class PaymentSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
             'qr_image_url',
             'is_transfer',
             'is_expedition',
+            'is_shop',
             'beneficiary_name',
             'beneficiary_phone',
             'note',
@@ -107,6 +111,9 @@ class PaymentSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
     def get_expedition(self, obj):
         return self._public_fk_id(obj.expedition)
 
+    def get_shop_order(self, obj):
+        return self._public_fk_id(obj.shop_order)
+
     def get_user_email(self, obj):
         return getattr(obj.user, 'email', None)
 
@@ -143,6 +150,12 @@ class PaymentSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
         if meta.get('type') == 'expedition':
             return True
         return obj.expedition_id is not None
+
+    def get_is_shop(self, obj):
+        meta = _payment_meta(obj)
+        if meta.get('type') == 'shop':
+            return True
+        return obj.shop_order_id is not None
 
     def get_beneficiary_name(self, obj):
         return (_payment_meta(obj).get('beneficiary_name') or '').strip() or None

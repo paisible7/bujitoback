@@ -237,9 +237,10 @@ def _create_warehouse_intake(order: ShopOrder) -> None:
 
     parcel_order = ParcelOrder.objects.create(
         user=order.user,
+        origin=ParcelOrder.ORIGIN_SHOP,
         status='processing',
-        quote_ready=True,
-        total_amount=order.total,
+        quote_ready=False,
+        total_amount=0,
         client_name=order.user.full_name or '',
         client_phone=order.delivery_phone or str(order.user.phone_number or ''),
         city=order.delivery_city or getattr(order.user, 'city', '') or '',

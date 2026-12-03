@@ -5,6 +5,13 @@ from core.models import PublicUUIDModel
 from users.models import CustomUser
 
 class Order(PublicUUIDModel):
+    ORIGIN_BUJITO = 'bujito'
+    ORIGIN_SHOP = 'shop'
+    ORIGIN_CHOICES = [
+        (ORIGIN_BUJITO, _('Commande Bujito')),
+        (ORIGIN_SHOP, _('Commande boutique')),
+    ]
+
     STATUS_CHOICES = [
         ('pending', _('En attente')),
         ('processing', _('En traitement')),
@@ -14,6 +21,13 @@ class Order(PublicUUIDModel):
     ]
 
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, related_name='orders', verbose_name=_("Utilisateur"))
+    origin = models.CharField(
+        max_length=16,
+        choices=ORIGIN_CHOICES,
+        default=ORIGIN_BUJITO,
+        db_index=True,
+        verbose_name=_("Origine"),
+    )
     order_date = models.DateTimeField(auto_now_add=True, verbose_name=_("Date de commande"))
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending', verbose_name=_("Statut"))
     total_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name=_("Montant total"))

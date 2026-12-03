@@ -101,6 +101,11 @@ def _is_grouping_payment(payment: Payment) -> bool:
 
 
 def _payment_meta_type(payment: Payment) -> str:
+    raw = payment.provider_raw_response
+    if payment.shop_order_id or (
+        isinstance(raw, dict) and raw.get('type') == 'shop'
+    ):
+        return 'shop'
     if _is_grouping_payment(payment):
         return 'grouping'
     raw = payment.provider_raw_response
@@ -124,8 +129,15 @@ def _filter_payments_by_type(qs, type_filter: str):
     if t in ('', 'all'):
         return qs
     if t == 'order':
-        return qs.filter(order_id__isnull=False).exclude(
-            provider_raw_response__type='money_transfer'
+        return (
+            qs.filter(order_id__isnull=False, shop_order__isnull=True)
+            .exclude(provider_raw_response__type='money_transfer')
+            .exclude(provider_raw_response__type='shop')
+        )
+    if t == 'shop':
+        return qs.filter(
+            Q(shop_order__isnull=False)
+            | Q(provider_raw_response__type='shop')
         )
     if t == 'transfer':
         return qs.filter(provider_raw_response__type='money_transfer')
@@ -451,9 +463,9 @@ class AdminAccountingView(APIView):
         page = max(1, int(request.query_params.get('page') or 1))
         page_size = min(100, max(1, int(request.query_params.get('page_size') or 20)))
 
-        qs = Payment.objects.select_related('user', 'method', 'order', 'expedition').order_by(
-            '-created_at'
-        )
+        qs = Payment.objects.select_related(
+            'user', 'method', 'order', 'expedition', 'shop_order'
+        ).order_by('-created_at')
         qs = _apply_created_range(qs, start, end, 'created_at')
         qs = _filter_payments_by_type(qs, type_filter)
         qs = _filter_payment_search(qs, request.query_params)
@@ -535,7 +547,9 @@ class AdminAccountingExportView(APIView):
             return Response({'detail': 'Accès export compta refusé.'}, status=403)
         start, end = _period_bounds(request)
         type_filter = request.query_params.get('type', 'all')
-        qs = Payment.objects.select_related('user', 'method', 'expedition').order_by('-created_at')
+        qs = Payment.objects.select_related(
+            'user', 'method', 'expedition', 'shop_order'
+        ).order_by('-created_at')
         qs = _apply_created_range(qs, start, end, 'created_at')
         qs = _filter_payments_by_type(qs, type_filter)
         qs = _filter_payment_search(qs, request.query_params)
@@ -1138,6 +1152,22 @@ class SupportChatView(APIView):
         if len(body) < 1 and attachment is None:
             return Response({'detail': 'Message vide.'}, status=400)
 
+        attachment_type = str(
+            request.data.get('attachment_type') or ''
+        ).strip().lower()
+        if attachment_type and attachment_type not in {
+            'image',
+            'video',
+            'audio',
+            'file',
+        }:
+            return Response(
+                {'detail': 'Type de pièce jointe invalide.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if attachment is None:
+            attachment_type = ''
+
         reply_to = None
         raw_reply = (
             request.data.get('reply_to')
@@ -1172,6 +1202,7 @@ class SupportChatView(APIView):
             sender=request.user,
             body=body[:4000],
             attachment=attachment,
+            attachment_type=attachment_type,
             reply_to=reply_to,
             is_read=False,
         )

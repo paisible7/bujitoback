@@ -117,6 +117,7 @@ class AdminReportsApiTests(TestCase):
 
     def test_accounting_type_filters(self):
         from parcels.models import ExpeditionRequest
+        from shop.models import ShopOrder
 
         exp = ExpeditionRequest.objects.create(
             user=self.client_user,
@@ -140,8 +141,29 @@ class AdminReportsApiTests(TestCase):
                 'was_grouped': True,
             },
         )
+        shop_order = ShopOrder.objects.create(
+            user=self.client_user,
+            total=Decimal('25.00'),
+        )
+        Payment.objects.create(
+            user=self.client_user,
+            shop_order=shop_order,
+            amount=Decimal('25.00'),
+            currency='USD',
+            reference='REP-SHOP-1',
+            method=self.method,
+            status='completed',
+            provider_raw_response={'type': 'shop'},
+        )
         self.client.force_authenticate(self.admin)
-        for type_name in ('all', 'order', 'transfer', 'expedition', 'grouping'):
+        for type_name in (
+            'all',
+            'order',
+            'shop',
+            'transfer',
+            'expedition',
+            'grouping',
+        ):
             response = self.client.get(
                 '/api/admin/accounting/',
                 {'type': type_name},
@@ -155,6 +177,15 @@ class AdminReportsApiTests(TestCase):
         self.assertEqual(grouping_res.status_code, 200)
         refs = [r['reference'] for r in grouping_res.json().get('results', [])]
         self.assertIn('REP-GRP-1', refs)
+        shop_res = self.client.get(
+            '/api/admin/accounting/',
+            {'type': 'shop'},
+        )
+        self.assertEqual(shop_res.status_code, 200)
+        shop_rows = shop_res.json().get('results', [])
+        self.assertEqual([row['reference'] for row in shop_rows], ['REP-SHOP-1'])
+        self.assertTrue(shop_rows[0]['is_shop'])
+        self.assertEqual(shop_rows[0]['shop_order'], str(shop_order.uuid))
 
     def test_accounting_search_and_financial_summary(self):
         self.client.force_authenticate(self.admin)
@@ -488,6 +519,29 @@ class AdminReportsApiTests(TestCase):
         self.assertIn('Hello team', bodies)
         self.assertIn('Bienvenue, un agent arrive.', bodies)
         self.assertEqual(SupportMessage.objects.filter(client=self.client_user).count(), 2)
+
+    def test_support_chat_video_attachment_type(self):
+        self.client.force_authenticate(self.client_user)
+        video_file = SimpleUploadedFile(
+            'colis.mp4',
+            b'fake mp4 data',
+            content_type='video/mp4',
+        )
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                response = self.client.post(
+                    '/api/support-chat/',
+                    {
+                        'body': 'Voici la vidéo',
+                        'attachment': video_file,
+                        'attachment_type': 'video',
+                    },
+                    format='multipart',
+                )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertTrue(response.json().get('attachment_is_video'))
+        self.assertFalse(response.json().get('attachment_is_audio'))
 
 
 class ChinaExpensesPermissionTests(TestCase):

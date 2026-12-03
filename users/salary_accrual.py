@@ -150,6 +150,10 @@ def monthly_collections_usd(*, start=None, end=None) -> dict[str, Decimal]:
         if usd <= 0:
             continue
 
+        if pay.shop_order_id or meta_type == 'shop':
+            totals['shop'] += usd
+            continue
+
         if meta_type == 'money_transfer':
             totals['transfers'] += usd
             continue

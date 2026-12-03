@@ -85,6 +85,12 @@ class SupportMessage(PublicUUIDModel):
         null=True,
         verbose_name=_('Pièce jointe'),
     )
+    attachment_type = models.CharField(
+        max_length=12,
+        blank=True,
+        default='',
+        verbose_name=_('Type de pièce jointe'),
+    )
     reply_to = models.ForeignKey(
         'self',
         on_delete=models.SET_NULL,

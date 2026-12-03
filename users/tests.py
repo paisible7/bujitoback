@@ -187,14 +187,17 @@ class ProfilePhotoAndAgentAccessTests(TestCase):
         self.client.force_authenticate(self.superuser)
         response = self.client.patch(
             f'/api/auth/users/{self.agent.id}/',
-            {'admin_permissions': ['stats', 'accounting'], 'is_active': True},
+            {
+                'admin_permissions': ['stats', 'accounting', 'shop'],
+                'is_active': True,
+            },
             format='json',
         )
         self.assertEqual(response.status_code, 200)
         self.agent.refresh_from_db()
         self.assertEqual(
             sorted(self.agent.admin_permissions or []),
-            ['accounting', 'stats'],
+            ['accounting', 'shop', 'stats'],
         )
 
     def test_superuser_can_patch_worker_percentages_and_status(self):
@@ -202,7 +205,12 @@ class ProfilePhotoAndAgentAccessTests(TestCase):
         response = self.client.patch(
             f'/api/auth/users/{self.agent.id}/',
             {
-                'service_percentages': {'orders': 5, 'client_service': 6, 'bad': 9},
+                'service_percentages': {
+                    'orders': 5,
+                    'shop': 7,
+                    'client_service': 6,
+                    'bad': 9,
+                },
                 'worker_status': 'pending',
                 'permissions_restricted': True,
                 'admin_permissions': ['client_service'],
@@ -211,11 +219,15 @@ class ProfilePhotoAndAgentAccessTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.agent.refresh_from_db()
-        self.assertEqual(self.agent.service_percentages, {'orders': 5.0, 'client_service': 6.0})
+        self.assertEqual(
+            self.agent.service_percentages,
+            {'orders': 5.0, 'shop': 7.0, 'client_service': 6.0},
+        )
         self.assertEqual(self.agent.worker_status, 'pending')
         self.assertFalse(self.agent.is_active)
         self.assertTrue(self.agent.permissions_restricted)
         self.assertEqual(response.data['service_percentages']['orders'], 5.0)
+        self.assertEqual(response.data['service_percentages']['shop'], 7.0)
         self.assertIsNone(response.data.get('last_salary_payment'))
 
     def test_superuser_records_salary_and_worker_sees_it(self):

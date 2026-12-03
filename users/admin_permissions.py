@@ -10,6 +10,7 @@ from __future__ import annotations
 
 
 PERM_ORDERS = 'orders'
+PERM_SHOP = 'shop'
 PERM_PARCELS = 'parcels'
 PERM_GROUPING = 'grouping'
 PERM_SHIPMENTS = 'shipments'
@@ -28,6 +29,7 @@ PERM_SHIPMENTS_RECEPTION = 'shipments_reception'
 
 ADMIN_PERMISSION_KEYS: tuple[str, ...] = (
     PERM_ORDERS,
+    PERM_SHOP,
     PERM_PARCELS,
     PERM_GROUPING,
     PERM_SHIPMENTS,
@@ -50,6 +52,7 @@ ADMIN_PERMISSION_SET = frozenset(ADMIN_PERMISSION_KEYS)
 # Libellés FR (référence / admin Django) — Flutter a ses propres i18n.
 ADMIN_PERMISSION_LABELS_FR: dict[str, str] = {
     PERM_ORDERS: 'Commandes',
+    PERM_SHOP: 'Boutique',
     PERM_PARCELS: 'Colis',
     PERM_GROUPING: 'Groupage',
     PERM_SHIPMENTS: 'Expéditions MCO',

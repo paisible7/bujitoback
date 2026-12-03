@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.serializers import resolve_uuid_or_pk
-from users.roles import is_app_admin
+from users.admin_permissions import PERM_SHOP, has_admin_permission
 
 from .models import (
     ShopCartItem,
@@ -65,7 +65,7 @@ class ShopProductViewSet(viewsets.ModelViewSet):
             Prefetch('images', queryset=ShopProductImage.objects.order_by('sort_order'))
         ).order_by('sort_order', '-created_at')
         user = self.request.user
-        admin = user.is_authenticated and is_app_admin(user)
+        admin = user.is_authenticated and has_admin_permission(user, PERM_SHOP)
         # Admins: list with ?all=1 OR detail/write actions see drafts.
         show_all = admin and (
             self.action in ('retrieve', 'partial_update', 'update', 'destroy')
@@ -109,7 +109,7 @@ class ShopProductViewSet(viewsets.ModelViewSet):
         return Response(ser.data)
 
     def create(self, request, *args, **kwargs):
-        if not is_app_admin(request.user):
+        if not has_admin_permission(request.user, PERM_SHOP):
             return Response(status=status.HTTP_403_FORBIDDEN)
         ser = ShopProductWriteSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
@@ -121,7 +121,7 @@ class ShopProductViewSet(viewsets.ModelViewSet):
         )
 
     def partial_update(self, request, *args, **kwargs):
-        if not is_app_admin(request.user):
+        if not has_admin_permission(request.user, PERM_SHOP):
             return Response(status=status.HTTP_403_FORBIDDEN)
         product = self.get_object()
         ser = ShopProductWriteSerializer(product, data=request.data, partial=True)
@@ -132,8 +132,13 @@ class ShopProductViewSet(viewsets.ModelViewSet):
             ShopProductDetailSerializer(product, context={'request': request}).data
         )
 
+    def update(self, request, *args, **kwargs):
+        if not has_admin_permission(request.user, PERM_SHOP):
+            return Response(status=status.HTTP_403_FORBIDDEN)
+        return super().update(request, *args, **kwargs)
+
     def destroy(self, request, *args, **kwargs):
-        if not is_app_admin(request.user):
+        if not has_admin_permission(request.user, PERM_SHOP):
             return Response(status=status.HTTP_403_FORBIDDEN)
         self.get_object().delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -310,7 +315,9 @@ class ShopOrderViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         qs = ShopOrder.objects.prefetch_related('items').order_by('-created_at')
-        if is_app_admin(self.request.user) and self.request.query_params.get(
+        if has_admin_permission(
+            self.request.user, PERM_SHOP
+        ) and self.request.query_params.get(
             'all'
         ) in ('1', 'true'):
             return qs
@@ -326,7 +333,7 @@ def shop_promo_settings(request):
     obj = ShopPromoSettings.load()
     if request.method == 'GET':
         return Response(ShopPromoSettingsSerializer(obj).data)
-    if not is_app_admin(request.user):
+    if not has_admin_permission(request.user, PERM_SHOP):
         return Response(status=403)
     ser = ShopPromoSettingsSerializer(obj, data=request.data, partial=True)
     ser.is_valid(raise_exception=True)
@@ -340,7 +347,7 @@ def shop_loyalty_settings(request):
     obj = ShopLoyaltySettings.load()
     if request.method == 'GET':
         return Response(ShopLoyaltySettingsSerializer(obj).data)
-    if not is_app_admin(request.user):
+    if not has_admin_permission(request.user, PERM_SHOP):
         return Response(status=403)
     ser = ShopLoyaltySettingsSerializer(obj, data=request.data, partial=True)
     ser.is_valid(raise_exception=True)
@@ -351,7 +358,7 @@ def shop_loyalty_settings(request):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def shop_admin_stats(request):
-    if not is_app_admin(request.user):
+    if not has_admin_permission(request.user, PERM_SHOP):
         return Response(status=403)
     return Response(
         {

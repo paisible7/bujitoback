@@ -214,6 +214,7 @@ class OrderListCreateView(generics.ListCreateAPIView):
         queryset = (
             Order.objects.select_related('user')
             .prefetch_related('parcels', 'images', 'payments')
+            .filter(origin=Order.ORIGIN_BUJITO)
             .order_by('-order_date')
         )
         if self.request.user.is_authenticated and is_app_admin(self.request.user):
@@ -1005,8 +1006,15 @@ class ConsolidationListView(generics.ListAPIView):
             'user',
         )
         if self.request.user.is_authenticated and is_app_admin(self.request.user):
-            return qs.all()
-        return qs.filter(user=self.request.user)
+            pass
+        else:
+            qs = qs.filter(user=self.request.user)
+        if (self.request.query_params.get('decision') or '').strip().lower() in {
+            'accepted',
+            'validated',
+        }:
+            qs = qs.filter(parcel_decisions__decision='accepted').distinct()
+        return qs
 
 
 class ConsolidationBulkStatusView(APIView):

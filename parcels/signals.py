@@ -244,6 +244,9 @@ def _order_pre_save(sender, instance: Order, **kwargs):
 
 @receiver(post_save, sender=Order)
 def _order_post_save(sender, instance: Order, created: bool, **kwargs):
+    if instance.origin != Order.ORIGIN_BUJITO:
+        return
+
     user = instance.user
 
     if created:

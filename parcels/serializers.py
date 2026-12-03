@@ -1,3 +1,5 @@
+import json
+
 from rest_framework import serializers
 from core.serializers import PublicUUIDSerializerMixin, lookup_optional
 from .models import Order, Parcel, Consolidation, ConsolidationParcelDecision, OrderImage, ConsolidationNoteImage, ShipmentBatch, ExpeditionRequest
@@ -386,7 +388,7 @@ class OrderSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
     class Meta:
         model = Order
         fields = (
-            'id', 'user', 'user_email', 'user_full_name', 'order_date', 'status',
+            'id', 'user', 'user_email', 'user_full_name', 'order_date', 'origin', 'status',
             'total_amount', 'withdrawal_fee', 'commission_fee', 'quote_ready',
             'expected_parcel_count', 'payment_completed',
             'client_name', 'client_phone', 'country', 'city',
@@ -397,6 +399,7 @@ class OrderSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
         read_only_fields = (
             'user',
             'order_date',
+            'origin',
             'total_amount',
             'quote_ready',
             'expected_parcel_count',
@@ -650,6 +653,23 @@ class OrderQuoteSerializer(serializers.Serializer):
         choices=['pending', 'processing', 'shipped', 'delivered', 'cancelled'],
         required=False,
     )
+
+    def to_internal_value(self, data):
+        raw_items = data.get('product_items') if hasattr(data, 'get') else None
+        if isinstance(raw_items, str):
+            try:
+                parsed_items = json.loads(raw_items)
+            except json.JSONDecodeError as exc:
+                raise serializers.ValidationError({
+                    'product_items': 'La liste des produits doit être un JSON valide.'
+                }) from exc
+            mutable_data = {
+                key: data.get(key)
+                for key in data.keys()
+            }
+            mutable_data['product_items'] = parsed_items
+            data = mutable_data
+        return super().to_internal_value(data)
 
     def validate_product_items(self, value):
         cleaned = []

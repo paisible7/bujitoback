@@ -168,6 +168,7 @@ class ExpenseSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
 _AUDIO_EXTS = frozenset({
     'm4a', 'aac', 'mp3', 'ogg', 'oga', 'opus', 'wav', 'webm', 'caf', 'amr', '3gp',
 })
+_VIDEO_EXTS = frozenset({'mp4', 'm4v', 'mov', 'webm', '3gp', 'mkv'})
 
 
 class SupportMessageSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
@@ -178,6 +179,7 @@ class SupportMessageSerializer(PublicUUIDSerializerMixin, serializers.ModelSeria
     attachment_url = serializers.SerializerMethodField()
     attachment_name = serializers.SerializerMethodField()
     attachment_is_image = serializers.SerializerMethodField()
+    attachment_is_video = serializers.SerializerMethodField()
     attachment_is_audio = serializers.SerializerMethodField()
     reply_to = serializers.SerializerMethodField()
 
@@ -187,7 +189,7 @@ class SupportMessageSerializer(PublicUUIDSerializerMixin, serializers.ModelSeria
             'id', 'client', 'client_name', 'client_email',
             'sender', 'sender_name', 'is_from_admin',
             'body', 'attachment_url', 'attachment_name',
-            'attachment_is_image', 'attachment_is_audio',
+            'attachment_is_image', 'attachment_is_video', 'attachment_is_audio',
             'reply_to',
             'is_read', 'is_pinned', 'pinned_at', 'created_at',
         )
@@ -195,7 +197,7 @@ class SupportMessageSerializer(PublicUUIDSerializerMixin, serializers.ModelSeria
             'id', 'client', 'client_name', 'client_email',
             'sender', 'sender_name', 'is_from_admin',
             'attachment_url', 'attachment_name',
-            'attachment_is_image', 'attachment_is_audio',
+            'attachment_is_image', 'attachment_is_video', 'attachment_is_audio',
             'reply_to',
             'is_read', 'is_pinned', 'pinned_at', 'created_at',
         )
@@ -227,14 +229,25 @@ class SupportMessageSerializer(PublicUUIDSerializerMixin, serializers.ModelSeria
         return os.path.basename(str(obj.attachment.name))
 
     def get_attachment_is_image(self, obj):
+        if obj.attachment_type:
+            return obj.attachment_type == 'image'
         name = self.get_attachment_name(obj) or ''
         ext = name.rsplit('.', 1)[-1].lower() if '.' in name else ''
         return ext in {'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'heif'}
 
     def get_attachment_is_audio(self, obj):
+        if obj.attachment_type:
+            return obj.attachment_type == 'audio'
         name = self.get_attachment_name(obj) or ''
         ext = name.rsplit('.', 1)[-1].lower() if '.' in name else ''
         return ext in _AUDIO_EXTS
+
+    def get_attachment_is_video(self, obj):
+        if obj.attachment_type:
+            return obj.attachment_type == 'video'
+        name = self.get_attachment_name(obj) or ''
+        ext = name.rsplit('.', 1)[-1].lower() if '.' in name else ''
+        return ext in _VIDEO_EXTS
 
     def get_reply_to(self, obj):
         parent = getattr(obj, 'reply_to', None)
@@ -246,6 +259,7 @@ class SupportMessageSerializer(PublicUUIDSerializerMixin, serializers.ModelSeria
         if parent.attachment and getattr(parent.attachment, 'name', None):
             name = os.path.basename(str(parent.attachment.name))
         ext = name.rsplit('.', 1)[-1].lower() if name and '.' in name else ''
+        attachment_type = getattr(parent, 'attachment_type', '')
         body = (parent.body or '').strip()
         preview = body
         if not preview:
@@ -253,6 +267,8 @@ class SupportMessageSerializer(PublicUUIDSerializerMixin, serializers.ModelSeria
                 preview = 'Note vocale'
             elif ext in {'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'heif'}:
                 preview = 'Photo'
+            elif attachment_type == 'video' or ext in _VIDEO_EXTS:
+                preview = 'Vidéo'
             elif name:
                 preview = name
             else:
@@ -266,10 +282,23 @@ class SupportMessageSerializer(PublicUUIDSerializerMixin, serializers.ModelSeria
             'is_from_admin': is_app_admin(parent.sender),
             'body': body[:280],
             'preview': preview[:280],
-            'attachment_is_image': ext in {
-                'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'heif',
-            },
-            'attachment_is_audio': ext in _AUDIO_EXTS,
+            'attachment_is_image': (
+                attachment_type == 'image'
+                or (
+                    not attachment_type
+                    and ext in {
+                        'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'heif',
+                    }
+                )
+            ),
+            'attachment_is_audio': (
+                attachment_type == 'audio'
+                or (not attachment_type and ext in _AUDIO_EXTS)
+            ),
+            'attachment_is_video': (
+                attachment_type == 'video'
+                or (not attachment_type and ext in _VIDEO_EXTS)
+            ),
         }
 
 

@@ -15,7 +15,7 @@ from users.models import CustomUser
 
 from .expedition_utils import build_expedition_quote, parcel_shipping_category
 from .fulfillment import provision_order_parcels
-from .models import Order, Parcel
+from .models import Order, OrderImage, Parcel
 from .quote_utils import parse_product_items
 from .serializers import OrderQuoteSerializer
 
@@ -119,6 +119,83 @@ class OrderPhotoUploadTests(TestCase):
         image = BytesIO()
         Image.new("RGB", (8, 8), color=(255, 200, 0)).save(image, format="JPEG")
         return SimpleUploadedFile(name, image.getvalue(), content_type="image/jpeg")
+
+    def test_admin_can_add_and_replace_photos_while_saving_quote(self):
+        import json
+
+        admin = CustomUser.objects.create_user(
+            email="quote-photo-admin@example.com",
+            password="test-password-123",
+            role="admin",
+            is_staff=True,
+        )
+        order = Order.objects.create(user=self.user)
+        old_image = OrderImage.objects.create(
+            order=order,
+            image=self._image("client-photo.jpg"),
+            package_index=0,
+        )
+        self.client.force_authenticate(admin)
+
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                response = self.client.patch(
+                    reverse("order-detail", kwargs={"pk": str(order.uuid)}),
+                    {
+                        "product_items": json.dumps([
+                            {
+                                "url": "https://shop.example/item",
+                                "description": "Article",
+                                "quantity": "1",
+                                "price": "12.00",
+                                "package_index": "0",
+                            }
+                        ]),
+                        "withdrawal_fee": "2.00",
+                        "commission_fee": "1.00",
+                        "expected_parcel_count": "1",
+                        "keep_image_ids": str(old_image.uuid),
+                        "keep_image_package_indexes": f"{old_image.uuid}:0",
+                        "image_package_indexes": "0",
+                        "images": self._image("admin-photo.jpg"),
+                    },
+                    format="multipart",
+                )
+                self.assertEqual(response.status_code, 200, response.data)
+                order.refresh_from_db()
+                added_image = order.images.exclude(pk=old_image.pk).get()
+                replace_response = self.client.patch(
+                    reverse("order-detail", kwargs={"pk": str(order.uuid)}),
+                    {
+                        "product_items": json.dumps([
+                            {
+                                "url": "https://shop.example/item",
+                                "description": "Article",
+                                "quantity": "1",
+                                "price": "12.00",
+                                "package_index": "0",
+                            }
+                        ]),
+                        "withdrawal_fee": "2.00",
+                        "commission_fee": "1.00",
+                        "expected_parcel_count": "1",
+                        "keep_image_ids": str(added_image.uuid),
+                        "keep_image_package_indexes": f"{added_image.uuid}:0",
+                        "image_package_indexes": "0",
+                        "images": self._image("admin-replacement.jpg"),
+                    },
+                    format="multipart",
+                )
+
+        self.assertEqual(replace_response.status_code, 200, replace_response.data)
+        order.refresh_from_db()
+        self.assertTrue(order.quote_ready)
+        self.assertEqual(order.images.count(), 2)
+        self.assertEqual(
+            set(order.images.values_list("package_index", flat=True)),
+            {0},
+        )
+        self.assertFalse(order.images.filter(pk=old_image.pk).exists())
 
     def test_order_creation_accepts_single_and_multiple_photo_field_names(self):
         with TemporaryDirectory() as media_root:
@@ -288,6 +365,20 @@ class ParcelProvisioningTests(TestCase):
         self.signal_admin_notification = self._patch_admin_notification.start()
         self.addCleanup(self._patch_notification.stop)
         self.addCleanup(self._patch_admin_notification.stop)
+
+    def test_shop_intake_order_does_not_send_purchase_quote_notifications(self):
+        order = Order.objects.create(
+            user=self.user,
+            origin=Order.ORIGIN_SHOP,
+            status="processing",
+            quote_ready=False,
+            total_amount=Decimal("0.00"),
+            comment="Boutique #shop-order",
+        )
+
+        self.assertEqual(order.origin, Order.ORIGIN_SHOP)
+        self.signal_notification.assert_not_called()
+        self.signal_admin_notification.assert_not_called()
 
     def test_provisioning_is_idempotent(self):
         order = Order.objects.create(
@@ -542,6 +633,46 @@ class UuidLookupRegressionTests(TestCase):
             consolidation=group, parcel=p1
         )
         self.assertEqual(decision.decision, "accepted")
+
+    def test_grouping_list_can_filter_groups_with_validated_parcels(self):
+        from .models import Consolidation, ConsolidationParcelDecision
+
+        validated_parcel = Parcel.objects.create(
+            tracking_number="BUJ-VALIDATED-1",
+            description="A",
+            status="pending",
+        )
+        pending_parcel = Parcel.objects.create(
+            tracking_number="BUJ-PENDING-1",
+            description="B",
+            status="pending",
+        )
+        validated_group = Consolidation.objects.create(
+            user=self.user,
+            status="pending",
+        )
+        validated_group.parcels.add(validated_parcel)
+        ConsolidationParcelDecision.objects.create(
+            consolidation=validated_group,
+            parcel=validated_parcel,
+            decision="accepted",
+        )
+        Consolidation.objects.create(
+            user=self.user,
+            status="pending",
+        ).parcels.add(pending_parcel)
+
+        response = self.client.get(
+            reverse("consolidation-list"),
+            {"decision": "accepted"},
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(
+            response.data["results"][0]["id"],
+            str(validated_group.uuid),
+        )
 
     def test_shipment_bulk_status_accepts_public_uuid(self):
         from .models import ShipmentBatch

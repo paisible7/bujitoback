@@ -140,6 +140,7 @@ class CustomUser(AbstractUser):
 
 WORKER_SERVICE_KEYS = (
     'orders',
+    'shop',
     'grouping',
     'transfers',
     'shipments',
@@ -149,6 +150,7 @@ WORKER_SERVICE_KEYS = (
 # Service travailleur → permission admin correspondante.
 WORKER_SERVICE_TO_PERM = {
     'orders': 'orders',
+    'shop': 'shop',
     'grouping': 'grouping',
     'transfers': 'payments',
     'shipments': 'shipments',
