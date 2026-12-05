@@ -8,9 +8,15 @@ from .views import (
     PasswordResetVerifyView,
     PasswordResetView,
     ChangePasswordView,
+    DeleteAccountView,
 )
 
 urlpatterns = [
+    path(
+        'profile/delete/',
+        DeleteAccountView.as_view(),
+        name='auth_profile_delete',
+    ),
     path('register/', RegisterView.as_view(), name='auth_register'),
     path('profile/', UserProfileView.as_view(), name='auth_profile'),
     path(

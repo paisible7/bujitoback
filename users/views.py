@@ -239,53 +239,165 @@ class GoogleLoginView(APIView):
             (idinfo.get('name') or '').strip()
             or f"{idinfo.get('given_name', '')} {idinfo.get('family_name', '')}".strip()
         )
-        User = get_user_model()
-        user = User.objects.filter(email__iexact=email).first()
-        created = False
-        if user is None:
-            try:
-                user = User.objects.create_user(
-                    email=email,
-                    password=None,
-                    role=ROLE_CLIENT,
-                    full_name=full_name or '',
-                    city='',
-                )
-            except Exception as exc:  # noqa: BLE001
-                from django.db import IntegrityError
+        return _social_login_response(email, full_name, provider='Google')
 
-                if isinstance(exc, IntegrityError):
-                    # Course rare : compte créé entre le filter et le create.
-                    user = User.objects.filter(email__iexact=email).first()
-                    if user is None:
-                        return Response(
-                            {'message': 'Impossible de créer le compte Google.'},
-                            status=status.HTTP_400_BAD_REQUEST,
-                        )
-                    created = False
-                else:
-                    raise
-            else:
-                user.is_active = True
-                user.save(update_fields=['is_active'])
-                created = True
-        else:
-            if not user.is_active:
+
+def _social_login_response(email, full_name, provider):
+    """Connexion ou création d'un compte client à partir d'un e-mail vérifié."""
+    User = get_user_model()
+    user = User.objects.filter(email__iexact=email).first()
+    created = False
+    if user is None:
+        try:
+            user = User.objects.create_user(
+                email=email,
+                password=None,
+                role=ROLE_CLIENT,
+                full_name=full_name or '',
+                city='',
+            )
+        except Exception as exc:  # noqa: BLE001
+            from django.db import IntegrityError
+
+            if not isinstance(exc, IntegrityError):
+                raise
+            # Course rare : compte créé entre le filter et le create.
+            user = User.objects.filter(email__iexact=email).first()
+            if user is None:
                 return Response(
-                    {'message': 'Ce compte est désactivé.'},
-                    status=status.HTTP_403_FORBIDDEN,
+                    {'message': f'Impossible de créer le compte {provider}.'},
+                    status=status.HTTP_400_BAD_REQUEST,
                 )
-            # Enrichir le nom s'il était vide.
-            if full_name and not (user.full_name or '').strip():
-                user.full_name = full_name
-                user.save(update_fields=['full_name'])
+        else:
+            user.is_active = True
+            user.save(update_fields=['is_active'])
+            created = True
+    else:
+        if not user.is_active:
+            return Response(
+                {'message': 'Ce compte est désactivé.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        # Enrichir le nom s'il était vide.
+        if full_name and not (user.full_name or '').strip():
+            user.full_name = full_name
+            user.save(update_fields=['full_name'])
 
-        payload = _jwt_auth_payload(user)
-        payload['created'] = created
-        return Response(
-            payload,
-            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
-        )
+    payload = _jwt_auth_payload(user)
+    payload['created'] = created
+    return Response(
+        payload,
+        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+    )
+
+
+class AppleLoginView(APIView):
+    """
+    Connexion / inscription via Sign in with Apple.
+    Body: { "identity_token": "...", "full_name": "..." (optionnel) }
+    Apple ne transmet le nom qu'à la première autorisation : le client l'envoie.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_scope = 'auth'
+    APPLE_ISSUER = 'https://appleid.apple.com'
+    APPLE_KEYS_URL = 'https://appleid.apple.com/auth/keys'
+    _jwk_client = None
+
+    @classmethod
+    def _signing_key(cls, raw_token):
+        import jwt
+
+        if cls._jwk_client is None:
+            cls._jwk_client = jwt.PyJWKClient(cls.APPLE_KEYS_URL, cache_keys=True)
+        return cls._jwk_client.get_signing_key_from_jwt(raw_token).key
+
+    def post(self, request):
+        import jwt
+        from django.conf import settings
+
+        raw_token = (
+            request.data.get('identity_token')
+            or request.data.get('identityToken')
+            or ''
+        ).strip()
+        if not raw_token:
+            return Response(
+                {'message': 'identity_token is required'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        audiences = list(getattr(settings, 'APPLE_SIGNIN_AUDIENCES', []) or [])
+        if not audiences:
+            return Response(
+                {'message': 'Sign in with Apple non configuré côté serveur.'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        try:
+            claims = jwt.decode(
+                raw_token,
+                self._signing_key(raw_token),
+                algorithms=['RS256'],
+                audience=audiences,
+                issuer=self.APPLE_ISSUER,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.info('[auth/apple] token invalid: %s', exc)
+            return Response(
+                {'message': 'Jeton Apple invalide ou expiré.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        email = str(claims.get('email') or '').strip().lower()
+        if not email:
+            return Response(
+                {'message': "Le compte Apple ne fournit pas d'e-mail."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if str(claims.get('email_verified', 'true')).lower() == 'false':
+            return Response(
+                {'message': 'E-mail Apple non vérifié.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        full_name = str(request.data.get('full_name') or '').strip()[:255]
+        return _social_login_response(email, full_name, provider='Apple')
+
+
+class DeleteAccountView(APIView):
+    """
+    Suppression du compte par l'utilisateur (exigence App Store / Play Store).
+    Body: { "password": "..." } si le compte a un mot de passe,
+          { "confirm": "DELETE" } pour un compte créé via Google / Apple.
+    """
+
+    permission_classes = [IsAuthenticated]
+    throttle_scope = 'auth'
+
+    def post(self, request):
+        from .account_deletion import anonymize_and_deactivate
+
+        user = request.user
+        if (
+            getattr(user, 'is_app_admin', False)
+            or user.is_staff
+            or user.is_superuser
+        ):
+            return Response(
+                {'message': "Un compte administrateur ne peut pas être supprimé depuis l'application."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if user.has_usable_password():
+            if not user.check_password(str(request.data.get('password') or '')):
+                return Response(
+                    {'message': 'Mot de passe incorrect.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        elif str(request.data.get('confirm') or '').strip().upper() != 'DELETE':
+            return Response(
+                {'message': 'Confirmation requise.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        anonymize_and_deactivate(user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class UserProfileView(APIView):

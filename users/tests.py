@@ -541,3 +541,135 @@ class AdminRolePermissionHelperTests(TestCase):
         self.assertFalse(is_shipments_reception_only(parcel_mgr))
         self.assertIn(PERM_ACCOUNTING, ADMIN_ROLE_PRESETS['accountant'])
         self.assertIn(PERM_EXPENSES_CHINA, ADMIN_ROLE_PRESETS['parcel_manager'])
+
+
+class DeleteAccountTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            email='bye@example.com',
+            password='Pass123!',
+            role='client',
+            phone_number='+243810000099',
+            full_name='Client Partant',
+        )
+        self.url = '/api/auth/profile/delete/'
+
+    def _login(self):
+        res = self.client.post(
+            '/api/auth/login/',
+            {'email': 'bye@example.com', 'password': 'Pass123!'},
+            format='json',
+        )
+        self.assertEqual(res.status_code, 200)
+        return res.json()
+
+    def test_wrong_password_is_rejected(self):
+        self.client.force_authenticate(self.user)
+        res = self.client.post(self.url, {'password': 'nope'}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+
+    def test_delete_anonymizes_and_blocks_login(self):
+        tokens = self._login()
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
+        res = self.client.post(self.url, {'password': 'Pass123!'}, format='json')
+        self.assertEqual(res.status_code, 204)
+
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+        self.assertTrue(self.user.email.endswith('@deleted.invalid'))
+        self.assertIsNone(self.user.phone_number)
+        self.assertEqual(self.user.full_name, '')
+        self.assertFalse(self.user.has_usable_password())
+
+        self.client.credentials()
+        res = self.client.post(
+            '/api/auth/login/',
+            {'email': 'bye@example.com', 'password': 'Pass123!'},
+            format='json',
+        )
+        self.assertNotEqual(res.status_code, 200)
+        res = self.client.post(
+            '/api/auth/refresh/', {'refresh': tokens['refresh']}, format='json'
+        )
+        self.assertEqual(res.status_code, 401)
+
+    def test_social_account_needs_confirm(self):
+        self.user.set_unusable_password()
+        self.user.save()
+        self.client.force_authenticate(self.user)
+        self.assertEqual(self.client.post(self.url, {}, format='json').status_code, 400)
+        res = self.client.post(self.url, {'confirm': 'DELETE'}, format='json')
+        self.assertEqual(res.status_code, 204)
+
+    def test_admin_cannot_self_delete(self):
+        admin = User.objects.create_user(
+            email='boss@example.com', password='Pass123!', role='admin',
+            is_staff=True,
+        )
+        self.client.force_authenticate(admin)
+        res = self.client.post(self.url, {'password': 'Pass123!'}, format='json')
+        self.assertEqual(res.status_code, 403)
+
+
+class AppleLoginTests(TestCase):
+    def setUp(self):
+        from cryptography.hazmat.primitives.asymmetric import rsa
+
+        self.client = APIClient()
+        self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.url = '/api/auth/apple/'
+
+    def _token(self, **overrides):
+        import time
+
+        import jwt
+
+        claims = {
+            'iss': 'https://appleid.apple.com',
+            'aud': 'com.capslockdev.bujitodigital',
+            'sub': '001234.abcdef',
+            'email': 'Apple.User@privaterelay.appleid.com',
+            'email_verified': 'true',
+            'iat': int(time.time()),
+            'exp': int(time.time()) + 600,
+        }
+        claims.update(overrides)
+        return jwt.encode(claims, self.key, algorithm='RS256')
+
+    def _post(self, token, **extra):
+        from users.views import AppleLoginView
+
+        with patch.object(
+            AppleLoginView, '_signing_key', return_value=self.key.public_key()
+        ):
+            return self.client.post(
+                self.url, {'identity_token': token, **extra}, format='json'
+            )
+
+    def test_creates_then_logs_in_client(self):
+        res = self._post(self._token(), full_name='Jean Apple')
+        self.assertEqual(res.status_code, 201)
+        body = res.json()
+        self.assertTrue(body['access'])
+        self.assertEqual(body['email'], 'apple.user@privaterelay.appleid.com')
+        user = User.objects.get(email='apple.user@privaterelay.appleid.com')
+        self.assertEqual(user.full_name, 'Jean Apple')
+
+        res = self._post(self._token())
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(res.json()['created'])
+
+    def test_rejects_wrong_audience(self):
+        res = self._post(self._token(aud='com.autre.app'))
+        self.assertEqual(res.status_code, 401)
+
+    def test_rejects_expired_token(self):
+        res = self._post(self._token(exp=1))
+        self.assertEqual(res.status_code, 401)
+
+    def test_requires_token(self):
+        res = self.client.post(self.url, {}, format='json')
+        self.assertEqual(res.status_code, 400)

@@ -42,6 +42,16 @@ GOOGLE_OAUTH_CLIENT_IDS = [
     if str(c).strip()
 ]
 
+# Sign in with Apple : audiences acceptées pour l'identity token
+# (Bundle ID iOS, + Services ID si un jour utilisé sur le web).
+APPLE_SIGNIN_AUDIENCES = [
+    c.strip()
+    for c in env.list(
+        'APPLE_SIGNIN_AUDIENCES', default=['com.capslockdev.bujitodigital']
+    )
+    if str(c).strip()
+]
+
 
 # Application definition
 
