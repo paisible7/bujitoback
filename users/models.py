@@ -255,3 +255,31 @@ class AgentSalaryPayment(PublicUUIDModel):
 
     def __str__(self):
         return f'{self.worker_id} {self.amount} {self.currency}'
+
+
+class PasswordResetCode(models.Model):
+    """Code à usage unique envoyé par email pour réinitialiser le mot de passe."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='password_reset_codes',
+    )
+    # Haché (make_password) : le code en clair n'est jamais stocké.
+    code_hash = models.CharField(max_length=128)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = _('Code de réinitialisation')
+        verbose_name_plural = _('Codes de réinitialisation')
+
+    def __str__(self):
+        return f'reset-code user={self.user_id}'
+
+    @property
+    def is_usable(self) -> bool:
+        return self.used_at is None and self.expires_at > timezone.now()

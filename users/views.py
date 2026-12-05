@@ -1,3 +1,5 @@
+import logging
+
 from rest_framework import status, generics
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -55,10 +57,12 @@ AGENT_PATCH_KEYS = (
 )
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 
 
 class RegisterView(APIView):
     permission_classes = [AllowAny]
+    throttle_scope = 'auth'
 
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
@@ -116,15 +120,7 @@ class RegisterView(APIView):
 class CustomTokenObtainPairView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
 
-    def post(self, request, *args, **kwargs):
-        email = request.data.get('email') or request.data.get('username')
-        print(
-            f'[auth/login] host={request.get_host()!r} '
-            f'email={email!r} has_password={bool(request.data.get("password"))}'
-        )
-        response = super().post(request, *args, **kwargs)
-        print(f'[auth/login] status={response.status_code}')
-        return response
+    throttle_scope = 'auth'
 
 
 def _jwt_auth_payload(user) -> dict:
@@ -167,6 +163,7 @@ class GoogleLoginView(APIView):
     """
 
     permission_classes = [AllowAny]
+    throttle_scope = 'auth'
 
     def post(self, request):
         from django.conf import settings
@@ -212,7 +209,7 @@ class GoogleLoginView(APIView):
             if idinfo is None:
                 raise last_error or ValueError('invalid token')
         except Exception as exc:  # noqa: BLE001
-            print(f'[auth/google] token invalid: {exc}')
+            logger.info('[auth/google] token invalid: %s', exc)
             return Response(
                 {'message': 'Jeton Google invalide ou expiré.'},
                 status=status.HTTP_401_UNAUTHORIZED,
@@ -768,21 +765,34 @@ class AgentSalaryView(APIView):
 
 
 class PasswordResetVerifyView(APIView):
-    """Étape 1 : vérifier que l'email correspond à un compte actif."""
+    """Étape 1 : envoyer un code de réinitialisation par email.
+
+    Réponse identique que le compte existe ou non (pas d'énumération).
+    """
     permission_classes = [AllowAny]
+    throttle_scope = 'password_reset'
 
     def post(self, request):
+        from .password_reset import request_reset_code
+
         serializer = PasswordResetVerifySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        request_reset_code(serializer.validated_data['email'])
         return Response(
-            {'detail': 'Email vérifié. Vous pouvez définir un nouveau mot de passe.'},
+            {
+                'detail': (
+                    'Si un compte existe pour cet email, un code de '
+                    "réinitialisation vient d'être envoyé."
+                )
+            },
             status=status.HTTP_200_OK,
         )
 
 
 class PasswordResetView(APIView):
-    """Étape 2 : réinitialiser le mot de passe (sans lien email pour l'instant)."""
+    """Étape 2 : réinitialiser le mot de passe avec le code reçu par email."""
     permission_classes = [AllowAny]
+    throttle_scope = 'password_reset'
 
     def post(self, request):
         serializer = PasswordResetSerializer(data=request.data)
@@ -797,6 +807,7 @@ class PasswordResetView(APIView):
 class ChangePasswordView(APIView):
     """Changer le mot de passe (utilisateur connecté)."""
     permission_classes = [IsAuthenticated]
+    throttle_scope = 'auth'
 
     def post(self, request):
         serializer = ChangePasswordSerializer(

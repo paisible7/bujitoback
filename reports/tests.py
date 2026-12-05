@@ -281,7 +281,7 @@ class AdminReportsApiTests(TestCase):
                     {'client': 'Client Reports'},
                 )
                 self.assertEqual(expense_rows.status_code, 200)
-                expense_list = expense_rows.json()
+                expense_list = expense_rows.json()['results']
                 names = {row['name'] for row in expense_list}
                 self.assertEqual(names, {'Transporteur', 'Colis perdu'})
                 transporteur = next(
@@ -315,6 +315,10 @@ class AdminReportsApiTests(TestCase):
             self.assertIn(response.status_code, (401, 403), url)
 
     def test_support_chat_client_and_admin(self):
+        from .models import SupportAutoMessage
+
+        # Ce scénario vérifie le fil brut : pas de message auto de bienvenue.
+        SupportAutoMessage.objects.all().delete()
         self.client.force_authenticate(self.client_user)
         created = self.client.post(
             '/api/support-chat/',

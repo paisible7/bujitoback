@@ -1,32 +1,91 @@
-# Django
-*.log
-*.pyc
-__pycache__/
+# =============================================================
+#  Bujito Digital API (Django) — fichiers à ne jamais committer
+# =============================================================
 
-# Base de données locale (SQLite)
+# ---------- Secrets ----------
+.env
+.env.*
+!.env.example
+firebase-service-account.json
+*service-account*.json
+*credentials*.json
+*-secret.json
+*.pem
+*.key
+*.p12
+*.jks
+# Réglages locaux Claude Code
+.claude/settings.local.json
+
+# ---------- Scripts locaux de déploiement ----------
+# (peuvent contenir des identifiants SSH / mots de passe)
+/_*.py
+/_*.sh
+/_*.ps1
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+.eggs/
+/dist/
+/build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# ---------- Environnements virtuels ----------
+venv/
+.venv/
+env/
+ENV/
+
+# ---------- Django ----------
+# Base locale SQLite
 db.sqlite3
 db.sqlite3-*
 *.sqlite3
+*.sqlite3-journal
 *.db
-
+# Uploads utilisateurs & statiques collectés
 media/
 static/
 staticfiles/
+# Cache fichiers (throttling)
+.django_cache/
 
-# Environnement et Secrets
-.env
-.env.local
-.env.*.local
-!.env.example
-venv/
-env/
-ENV/
-firebase-service-account.json
+# ---------- Logs / fichiers temporaires ----------
+*.log
+nohup.out
+*.bak
+*.orig
+*.tmp
+*.temp
+*.swp
+*.swo
 
-# IDE
+# ---------- Fichiers de travail déposés à la racine ----------
+/*.csv
+/*.xlsx
+/*.xls
+/*.pdf
+/*.zip
+/*.png
+/*.jpg
+/*.jpeg
+/*.sql
+/*.dump
+
+# ---------- IDE ----------
 .idea/
 .vscode/
 
-# OS
+# ---------- OS ----------
 .DS_Store
 Thumbs.db
+desktop.ini
+~$*

@@ -579,21 +579,14 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         email = _normalize_email(str(raw_email))
         attrs[email_field] = email
 
-        print(
-            f'[auth/login.validate] raw_email={raw_email!r} '
-            f'normalized={email!r} password_len={len(password)}'
-        )
-
         user = User.objects.filter(email__iexact=email, is_active=True).first()
         if user is None:
-            print('[auth/login.validate] no active user for this email')
             raise AuthenticationFailed(
                 _('Aucun compte actif n\'a été trouvé avec les identifiants fournis'),
                 'no_active_account',
             )
 
         if not user.check_password(password):
-            print('[auth/login.validate] password mismatch')
             raise AuthenticationFailed(
                 _('Aucun compte actif n\'a été trouvé avec les identifiants fournis'),
                 'no_active_account',
@@ -648,7 +641,6 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             )
         except Exception:
             data['profile_photo_url'] = None
-        print(f'[auth/login.validate] OK user_id={user.pk} role={data["role"]}')
         return data
 
 
@@ -661,44 +653,42 @@ def _active_user_exists(email: str) -> bool:
 
 
 class PasswordResetVerifySerializer(serializers.Serializer):
-    """Vérifie qu'un compte actif existe pour cet email (sans envoi d'email)."""
+    """Étape 1 : demander l'envoi d'un code par email (réponse neutre)."""
     email = serializers.EmailField()
 
     def validate_email(self, value):
-        email = _normalize_email(value)
-        if not _active_user_exists(email):
-            raise serializers.ValidationError(
-                "Aucun compte actif n'est associé à cet email."
-            )
-        return email
+        return _normalize_email(value)
 
 
 class PasswordResetSerializer(serializers.Serializer):
-    """Réinitialisation directe du mot de passe (temporaire, sans lien email)."""
+    """Étape 2 : définir un nouveau mot de passe avec le code reçu par email."""
     email = serializers.EmailField()
+    code = serializers.CharField(write_only=True, max_length=12)
     password = serializers.CharField(write_only=True, min_length=6)
     confirm_password = serializers.CharField(write_only=True, min_length=6)
 
     def validate_email(self, value):
-        email = _normalize_email(value)
-        if not _active_user_exists(email):
-            raise serializers.ValidationError(
-                "Aucun compte actif n'est associé à cet email."
-            )
-        return email
+        return _normalize_email(value)
 
     def validate(self, attrs):
         if attrs['password'] != attrs['confirm_password']:
             raise serializers.ValidationError({
                 'confirm_password': 'Les mots de passe ne correspondent pas.',
             })
+        from .password_reset import consume_reset_code
+
+        user = consume_reset_code(attrs['email'], attrs['code'])
+        if user is None:
+            raise serializers.ValidationError({
+                'code': 'Code invalide ou expiré.',
+            })
+        attrs['user'] = user
         return attrs
 
     def save(self, **kwargs):
-        email = self.validated_data['email']
-        user = User.objects.get(email__iexact=email, is_active=True)
+        user = self.validated_data['user']
         user.set_password(self.validated_data['password'])
-        user.save()
+        user.save(update_fields=['password'])
         return user
 
 

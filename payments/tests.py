@@ -248,7 +248,7 @@ class PaymentInitiationTests(APITestCase):
         response = self.client.get(reverse("payment-manage"))
 
         self.assertEqual(response.status_code, 200)
-        data = response.json()
+        data = response.json()["results"]
         self.assertEqual(len(data), 1)
         self.assertEqual(data[0]["user_email"], self.user.email)
 

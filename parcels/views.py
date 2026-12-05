@@ -899,6 +899,36 @@ class ParcelTrackView(generics.RetrieveAPIView):
             raise Http404("Colis non trouvé.")
         return parcel
 
+    # Champs personnels / internes masqués quand le demandeur n'est ni
+    # admin ni propriétaire (suivi global par numéro).
+    PRIVATE_FIELDS_NULL = (
+        'client_name',
+        'client_phone',
+        'user_email',
+        'order',
+        'description',
+        'image',
+        'package_photo',
+        'warehouse_number',
+        'pending_expedition_id',
+        'pending_expedition_forwarder_address',
+        'pending_expedition_outbound_tracking',
+        'forwarder_outbound_tracking',
+        'group_id',
+    )
+
+    def retrieve(self, request, *args, **kwargs):
+        parcel = self.get_object()
+        data = self.get_serializer(parcel).data
+        if is_app_admin(request.user) or user_owns_parcel(request.user, parcel):
+            return Response(data)
+        for field in self.PRIVATE_FIELDS_NULL:
+            if field in data:
+                data[field] = None
+        if 'package_photos' in data:
+            data['package_photos'] = []
+        return Response(data)
+
 class ParcelGroupView(APIView):
     permission_classes = [IsAuthenticated]
     http_method_names = ['post']

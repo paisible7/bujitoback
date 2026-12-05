@@ -5,18 +5,16 @@ from .roles import is_app_admin
 
 class IsAdminUser(permissions.BasePermission):
     """
-    Lecture pour tout utilisateur authentifié ;
-    écriture réservée aux admins app / superusers.
+    Accès réservé aux admins app / superusers, lecture comprise.
+
+    (Auparavant les méthodes GET étaient ouvertes à tout utilisateur
+    authentifié, ce qui exposait lots MCO, imports, etc. aux clients.)
     """
 
     def has_permission(self, request, view):
-        if request.method in permissions.SAFE_METHODS:
-            return request.user and request.user.is_authenticated
         return is_app_admin(request.user)
 
     def has_object_permission(self, request, view, obj):
-        if request.method in permissions.SAFE_METHODS:
-            return request.user and request.user.is_authenticated
         return is_app_admin(request.user)
 
 

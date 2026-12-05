@@ -22,23 +22,52 @@ class PasswordResetFlowTests(TestCase):
             full_name='Client Test',
         )
 
-    def test_verify_accepts_known_email(self):
+    def _request_code(self, email='client@bujito.com'):
+        from django.core import mail
+
+        mail.outbox = []
         response = self.client.post(
             '/api/auth/password-reset/verify/',
-            {'email': 'client@bujito.com'},
+            {'email': email},
             format='json',
         )
         self.assertEqual(response.status_code, 200)
+        if not mail.outbox:
+            return None
+        import re
 
-    def test_verify_rejects_unknown_email(self):
-        response = self.client.post(
-            '/api/auth/password-reset/verify/',
-            {'email': 'unknown@bujito.com'},
+        return re.search(r'\b(\d{6})\b', mail.outbox[0].body).group(1)
+
+    def _reset(self, code, password='NewPass456!', confirm=None):
+        return self.client.post(
+            '/api/auth/password-reset/',
+            {
+                'email': 'client@bujito.com',
+                'code': code,
+                'password': password,
+                'confirm_password': confirm or password,
+            },
             format='json',
         )
-        self.assertEqual(response.status_code, 400)
 
-    def test_reset_updates_password(self):
+    def test_verify_sends_code_by_email(self):
+        code = self._request_code()
+        self.assertIsNotNone(code)
+
+    def test_verify_does_not_reveal_unknown_email(self):
+        # Même réponse 200, aucun email envoyé.
+        code = self._request_code('unknown@bujito.com')
+        self.assertIsNone(code)
+
+    def test_reset_updates_password_with_valid_code(self):
+        code = self._request_code()
+        response = self._reset(code)
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('NewPass456!'))
+        self.assertFalse(self.user.check_password('OldPass123!'))
+
+    def test_reset_without_code_is_rejected(self):
         response = self.client.post(
             '/api/auth/password-reset/',
             {
@@ -48,21 +77,33 @@ class PasswordResetFlowTests(TestCase):
             },
             format='json',
         )
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 400)
         self.user.refresh_from_db()
-        self.assertTrue(self.user.check_password('NewPass456!'))
-        self.assertFalse(self.user.check_password('OldPass123!'))
+        self.assertTrue(self.user.check_password('OldPass123!'))
+
+    def test_reset_with_wrong_code_is_rejected(self):
+        code = self._request_code()
+        wrong = '000000' if code != '000000' else '111111'
+        response = self._reset(wrong)
+        self.assertEqual(response.status_code, 400)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('OldPass123!'))
+
+    def test_code_is_single_use(self):
+        code = self._request_code()
+        self.assertEqual(self._reset(code).status_code, 200)
+        self.assertEqual(self._reset(code, 'Other789!').status_code, 400)
+
+    def test_code_locked_after_too_many_attempts(self):
+        code = self._request_code()
+        wrong = '000000' if code != '000000' else '111111'
+        for _ in range(5):
+            self._reset(wrong)
+        self.assertEqual(self._reset(code).status_code, 400)
 
     def test_reset_rejects_password_mismatch(self):
-        response = self.client.post(
-            '/api/auth/password-reset/',
-            {
-                'email': 'client@bujito.com',
-                'password': 'NewPass456!',
-                'confirm_password': 'OtherPass456!',
-            },
-            format='json',
-        )
+        code = self._request_code()
+        response = self._reset(code, 'NewPass456!', 'OtherPass456!')
         self.assertEqual(response.status_code, 400)
 
     def test_authenticated_change_password(self):

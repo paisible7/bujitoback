@@ -557,11 +557,12 @@ class OrderPaginationTests(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(self.user)
 
-    def test_orders_without_page_return_full_list(self):
+    def test_orders_without_page_use_default_page_size(self):
+        # La pagination est toujours active (20 par défaut).
         response = self.client.get(reverse("order-list-create"))
         self.assertEqual(response.status_code, 200)
-        self.assertIsInstance(response.data, list)
-        self.assertEqual(len(response.data), 25)
+        self.assertEqual(response.data["count"], 25)
+        self.assertEqual(len(response.data["results"]), 20)
 
     def test_orders_with_page_are_paginated(self):
         response = self.client.get(
@@ -799,7 +800,7 @@ class ShipmentReceptionPermissionTests(TestCase):
         self.client.force_authenticate(self.reception)
         response = self.client.get(reverse("shipment-list-create"))
         self.assertEqual(response.status_code, 200, response.data)
-        codes = [b["code"] for b in response.data]
+        codes = [b["code"] for b in response.data["results"]]
         self.assertIn("MCO-ARR-1", codes)
         self.assertNotIn("MCO-OPEN-1", codes)
 
@@ -835,6 +836,72 @@ class ShipmentReceptionPermissionTests(TestCase):
         self.client.force_authenticate(self.full_admin)
         response = self.client.get(reverse("shipment-list-create"))
         self.assertEqual(response.status_code, 200, response.data)
-        codes = [b["code"] for b in response.data]
+        codes = [b["code"] for b in response.data["results"]]
         self.assertIn("MCO-ARR-1", codes)
         self.assertIn("MCO-OPEN-1", codes)
+
+
+class ParcelPrivacyAndAdminReadTests(TestCase):
+    """Suivi global sans fuite de données personnelles + lectures admin."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.owner = CustomUser.objects.create_user(
+            email="owner-privacy@example.com",
+            password="pass12345",
+            role="client",
+            phone_number="+243 810 000 111",
+        )
+        self.stranger = CustomUser.objects.create_user(
+            email="stranger-privacy@example.com",
+            password="pass12345",
+            role="client",
+            phone_number="+243 899 999 222",
+        )
+        self.admin = CustomUser.objects.create_user(
+            email="admin-privacy@example.com",
+            password="pass12345",
+            role="admin",
+        )
+        order = Order.objects.create(user=self.owner)
+        self.parcel = Parcel.objects.create(
+            order=order,
+            tracking_number="BUJ0111",
+            client_name="Client Prive",
+            client_phone="+243 810 000 111",
+            description="Telephone",
+        )
+        self.url = reverse("parcel-track", kwargs={"tracking_number": "BUJ0111"})
+
+    def test_stranger_track_hides_personal_data(self):
+        self.client.force_authenticate(self.stranger)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["tracking_number"], "BUJ0111")
+        self.assertIn("status", response.data)
+        for field in ("client_name", "client_phone", "user_email", "order", "description"):
+            self.assertIsNone(response.data[field], field)
+
+    def test_owner_track_sees_full_data(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["client_name"], "Client Prive")
+        self.assertEqual(response.data["user_email"], self.owner.email)
+
+    def test_admin_track_sees_full_data(self):
+        self.client.force_authenticate(self.admin)
+        response = self.client.get(self.url)
+        self.assertEqual(response.data["client_phone"], "+243 810 000 111")
+
+    def test_client_cannot_read_admin_lists(self):
+        self.client.force_authenticate(self.stranger)
+        for name in ("shipment-list-create", "parcel-imports-list"):
+            response = self.client.get(reverse(name))
+            self.assertEqual(response.status_code, 403, name)
+
+    def test_admin_can_read_admin_lists(self):
+        self.client.force_authenticate(self.admin)
+        for name in ("shipment-list-create", "parcel-imports-list"):
+            response = self.client.get(reverse(name))
+            self.assertEqual(response.status_code, 200, name)

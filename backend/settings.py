@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 import os
+import sys
 import environ
 from pathlib import Path
 
@@ -55,6 +56,7 @@ INSTALLED_APPS = [
     # Third-party apps
     'rest_framework',
     'rest_framework_simplejwt',
+    'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
 
     # Local apps
@@ -166,6 +168,14 @@ MEDIA_ROOT = BASE_DIR / 'media'
 USE_X_FORWARDED_HOST = True
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = 'same-origin'
+    # HSTS opt-in (irréversible côté navigateurs pendant la durée choisie).
+    SECURE_HSTS_SECONDS = env.int('SECURE_HSTS_SECONDS', default=0)
+
 # URL publique absolue (ex: https://apibudig.capslockdev.com) pour construire
 # les liens media si le Host/proxy est incorrect.
 PUBLIC_BASE_URL = env('PUBLIC_BASE_URL', default='').rstrip('/')
@@ -190,7 +200,50 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
     ),
+    # Limitation de débit sur les vues qui déclarent `throttle_scope`
+    # (login, inscription, Google, réinitialisation mot de passe).
+    'DEFAULT_THROTTLE_CLASSES': (
+        'rest_framework.throttling.ScopedRateThrottle',
+    ),
+    'DEFAULT_THROTTLE_RATES': {
+        'auth': env('THROTTLE_AUTH_RATE', default='20/min'),
+        'password_reset': env('THROTTLE_PASSWORD_RESET_RATE', default='5/min'),
+    },
 }
+
+# Les tests enchaînent beaucoup de logins : pas de limite pendant `manage.py test`.
+TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
+if TESTING:
+    REST_FRAMEWORK['DEFAULT_THROTTLE_RATES'] = {
+        'auth': '10000/min',
+        'password_reset': '10000/min',
+    }
+
+# Cache partagé entre les workers gunicorn (compteurs de throttling).
+CACHES = {
+    'default': (
+        {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}
+        if TESTING
+        else {
+            'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+            'LOCATION': env('CACHE_DIR', default=str(BASE_DIR / '.django_cache')),
+        }
+    ),
+}
+
+# Email (codes de réinitialisation du mot de passe).
+EMAIL_BACKEND = env(
+    'EMAIL_BACKEND',
+    default='django.core.mail.backends.console.EmailBackend',
+)
+EMAIL_HOST = env('EMAIL_HOST', default='')
+EMAIL_PORT = env.int('EMAIL_PORT', default=587)
+EMAIL_HOST_USER = env('EMAIL_HOST_USER', default='')
+EMAIL_HOST_PASSWORD = env('EMAIL_HOST_PASSWORD', default='')
+EMAIL_USE_TLS = env.bool('EMAIL_USE_TLS', default=True)
+EMAIL_USE_SSL = env.bool('EMAIL_USE_SSL', default=False)
+EMAIL_TIMEOUT = 20
+DEFAULT_FROM_EMAIL = env('DEFAULT_FROM_EMAIL', default='no-reply@capslockdev.com')
 
 # SimpleJWT Settings
 from datetime import timedelta
