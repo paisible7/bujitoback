@@ -20,7 +20,7 @@ class ShopProductImageSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ShopProductImage
-        fields = ('id', 'url', 'sort_order', 'is_cover')
+        fields = ('id', 'url', 'sort_order', 'is_cover', 'color')
 
     def get_url(self, obj):
         return absolute_media_url(
