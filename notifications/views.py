@@ -35,13 +35,25 @@ class NotificationViewSet(UUIDLookupMixin, viewsets.ModelViewSet):
     serializer_class = NotificationSerializer
     pagination_class = OptionalPageNumberPagination
 
-    def get_queryset(self):
+    def _base_queryset(self):
         return Notification.objects.filter(user=self.request.user).order_by(
             "-created_at"
         )
 
+    def get_queryset(self):
+        qs = self._base_queryset()
+        # Filtre Lues / Non lues côté serveur : sinon le client ne voit que
+        # les non-lues de la page courante et ne peut jamais toutes les lire.
+        if self.action == "list":
+            raw = str(self.request.query_params.get("is_read", "")).lower()
+            if raw in ("true", "1"):
+                qs = qs.filter(is_read=True)
+            elif raw in ("false", "0"):
+                qs = qs.filter(is_read=False)
+        return qs
+
     def _unread_count(self) -> int:
-        return self.get_queryset().filter(is_read=False).count()
+        return self._base_queryset().filter(is_read=False).count()
 
     def list(self, request, *args, **kwargs):
         response = super().list(request, *args, **kwargs)
@@ -91,7 +103,7 @@ class NotificationViewSet(UUIDLookupMixin, viewsets.ModelViewSet):
 
     @decorators.action(detail=False, methods=['post'], url_path='read-all')
     def read_all(self, request):
-        self.get_queryset().filter(is_read=False).update(is_read=True)
+        self._base_queryset().filter(is_read=False).update(is_read=True)
         return Response(
             {
                 "status": "all notifications marked as read",

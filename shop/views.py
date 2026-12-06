@@ -148,10 +148,12 @@ class ShopProductViewSet(viewsets.ModelViewSet):
         single = request.FILES.get('image')
         if single:
             files.append(single)
+        from core.images import normalize_uploaded_image
+
         for idx, f in enumerate(files):
             ShopProductImage.objects.create(
                 product=product,
-                image=f,
+                image=normalize_uploaded_image(f),
                 sort_order=idx,
                 is_cover=(
                     idx == 0 and not product.images.filter(is_cover=True).exists()

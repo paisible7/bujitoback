@@ -1,6 +1,7 @@
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import generics, status
+from .video_processing import schedule_ad_video_optimization
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -109,6 +110,8 @@ class AdvertisementCreateView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         ad = serializer.save()
+        if ad.video:
+            schedule_ad_video_optimization(ad.pk)
         return Response(
             AdvertisementSerializer(ad, context={'request': request}).data,
             status=status.HTTP_201_CREATED,
@@ -157,6 +160,8 @@ class AdvertisementDetailView(APIView):
         )
         serializer.is_valid(raise_exception=True)
         ad = serializer.save()
+        if uploaded_video is not None and ad.video:
+            schedule_ad_video_optimization(ad.pk)
         return Response(AdvertisementSerializer(ad, context={'request': request}).data)
 
     def delete(self, request, pk):

@@ -36,6 +36,10 @@ CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS', default=[])
 
 # Client IDs OAuth Google (Web + Android + iOS) pour vérifier les id_token.
 # Ex: "xxx.apps.googleusercontent.com,yyy.apps.googleusercontent.com"
+# Taille max d'une vidéo d'affiche publicitaire (Mo). Le proxy (nginx
+# client_max_body_size) doit autoriser au moins cette taille.
+AD_VIDEO_MAX_MB = env.int('AD_VIDEO_MAX_MB', default=100)
+
 GOOGLE_OAUTH_CLIENT_IDS = [
     c.strip()
     for c in env.list('GOOGLE_OAUTH_CLIENT_IDS', default=[])

@@ -177,6 +177,35 @@ class AdvertisementSerializer(PublicUUIDSerializerMixin, serializers.ModelSerial
             return 'image'
         return 'none'
 
+    VIDEO_EXTENSIONS = {'.mp4', '.m4v', '.mov', '.webm', '.mkv', '.3gp'}
+
+    def validate_image(self, value):
+        if not value:
+            return value
+        from core.images import normalize_uploaded_image
+
+        return normalize_uploaded_image(value)
+
+    def validate_video(self, value):
+        if not value:
+            return value
+        import os
+
+        from django.conf import settings
+
+        ext = os.path.splitext(getattr(value, 'name', '') or '')[1].lower()
+        ctype = (getattr(value, 'content_type', '') or '').lower()
+        if ext not in self.VIDEO_EXTENSIONS and not ctype.startswith('video/'):
+            raise serializers.ValidationError(
+                'Format vidéo non pris en charge (MP4, MOV ou WebM).'
+            )
+        max_mb = int(getattr(settings, 'AD_VIDEO_MAX_MB', 100))
+        if value.size > max_mb * 1024 * 1024:
+            raise serializers.ValidationError(
+                f'Vidéo trop lourde ({value.size // (1024 * 1024)} Mo, maximum {max_mb} Mo).'
+            )
+        return value
+
     def validate(self, attrs):
         starts = attrs.get(
             'starts_at',
