@@ -97,9 +97,6 @@ class ShopProductImage(UUIDPrimaryModel):
     image = models.ImageField(upload_to='shop/products/%Y/%m/')
     sort_order = models.PositiveIntegerField(default=0)
     is_cover = models.BooleanField(default=False)
-    # Couleur du produit montrée sur cette photo (une des valeurs de
-    # ShopProduct.colors), vide = photo générale / autre angle.
-    color = models.CharField(max_length=60, blank=True, default='')
 
     class Meta:
         ordering = ['sort_order', 'pk']

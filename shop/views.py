@@ -30,7 +30,6 @@ from .serializers import (
     ShopProductListSerializer,
     ShopProductWriteSerializer,
     ShopPromoSettingsSerializer,
-    ShopProductImageSerializer,
 )
 from .services import (
     add_to_cart,
@@ -69,7 +68,7 @@ class ShopProductViewSet(viewsets.ModelViewSet):
         admin = user.is_authenticated and has_admin_permission(user, PERM_SHOP)
         # Admins: list with ?all=1 OR detail/write actions see drafts.
         show_all = admin and (
-            self.action in ('retrieve', 'partial_update', 'update', 'destroy', 'image')
+            self.action in ('retrieve', 'partial_update', 'update', 'destroy')
             or self.request.query_params.get('all') in ('1', 'true', 'yes')
         )
         if not show_all:
@@ -145,100 +144,19 @@ class ShopProductViewSet(viewsets.ModelViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     def _save_images(self, product, request):
-        import json
-
-        from core.images import normalize_uploaded_image
-
         files = list(request.FILES.getlist('images') or [])
         single = request.FILES.get('image')
         if single:
             files.append(single)
-        if not files:
-            return
-        # Couleur de chaque nouvelle photo, dans le même ordre (JSON list).
-        try:
-            colors = json.loads(request.data.get('image_colors') or '[]')
-            if not isinstance(colors, list):
-                colors = []
-        except (TypeError, ValueError):
-            colors = []
-        start = (
-            product.images.order_by('-sort_order')
-            .values_list('sort_order', flat=True)
-            .first()
-        )
-        start = 0 if start is None else start + 1
-        has_cover = product.images.filter(is_cover=True).exists()
         for idx, f in enumerate(files):
-            color = str(colors[idx]).strip()[:60] if idx < len(colors) and colors[idx] else ''
             ShopProductImage.objects.create(
                 product=product,
-                image=normalize_uploaded_image(f),
-                sort_order=start + idx,
-                is_cover=(idx == 0 and not has_cover),
-                color=color,
+                image=f,
+                sort_order=idx,
+                is_cover=(
+                    idx == 0 and not product.images.filter(is_cover=True).exists()
+                ),
             )
-
-    def _get_image(self, request, pk, image_id):
-        if not has_admin_permission(request.user, PERM_SHOP):
-            return None, Response(status=status.HTTP_403_FORBIDDEN)
-        from django.core.exceptions import ValidationError
-
-        product = self.get_object()
-        try:
-            image = product.images.filter(pk=image_id).first()
-        except (ValidationError, ValueError):
-            image = None
-        if image is None:
-            return None, Response(
-                {'detail': 'Photo introuvable.'}, status=status.HTTP_404_NOT_FOUND
-            )
-        return image, None
-
-    @action(
-        detail=True,
-        methods=['patch', 'delete'],
-        url_path=r'images/(?P<image_id>[^/.]+)',
-    )
-    def image(self, request, pk=None, image_id=None):
-        """Admin : modifier (couleur, couverture, ordre) ou supprimer une photo."""
-        image, error = self._get_image(request, pk, image_id)
-        if error is not None:
-            return error
-        product = image.product
-        if request.method == 'DELETE':
-            was_cover = image.is_cover
-            image.image.delete(save=False)
-            image.delete()
-            if was_cover:
-                nxt = product.images.order_by('sort_order').first()
-                if nxt is not None:
-                    nxt.is_cover = True
-                    nxt.save(update_fields=['is_cover'])
-            return Response(status=status.HTTP_204_NO_CONTENT)
-
-        fields = []
-        if 'color' in request.data:
-            image.color = str(request.data.get('color') or '').strip()[:60]
-            fields.append('color')
-        if 'sort_order' in request.data:
-            try:
-                image.sort_order = max(0, int(request.data.get('sort_order')))
-                fields.append('sort_order')
-            except (TypeError, ValueError):
-                return Response(
-                    {'sort_order': 'Nombre attendu.'},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-        if str(request.data.get('is_cover', '')).lower() in ('1', 'true', 'yes'):
-            product.images.exclude(pk=image.pk).update(is_cover=False)
-            image.is_cover = True
-            fields.append('is_cover')
-        if fields:
-            image.save(update_fields=fields)
-        return Response(
-            ShopProductImageSerializer(image, context={'request': request}).data
-        )
 
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
     def like(self, request, pk=None):

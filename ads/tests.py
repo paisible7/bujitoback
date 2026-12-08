@@ -51,20 +51,3 @@ class AdvertisementPhotoUploadTests(TestCase):
                 )
                 self.assertEqual(patch.status_code, 200, patch.data)
                 self.assertEqual(patch.data["title"], "Affiche modifiée")
-
-class AdVideoOptimizationTests(TestCase):
-    def test_skipped_without_ffmpeg(self):
-        from unittest.mock import patch
-
-        from ads.video_processing import optimize_ad_video
-
-        with patch('ads.video_processing.ffmpeg_path', return_value=None):
-            self.assertFalse(optimize_ad_video(12345))
-
-    def test_command_keeps_audio_and_faststart(self):
-        from ads.video_processing import _ffmpeg_command
-
-        cmd = _ffmpeg_command('ffmpeg', 'in.mov', 'out.mp4')
-        self.assertIn('+faststart', cmd)
-        self.assertIn('aac', cmd)
-        self.assertNotIn('-an', cmd)

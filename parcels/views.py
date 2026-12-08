@@ -292,7 +292,7 @@ class OrderListCreateView(generics.ListCreateAPIView):
 
         try:
             with transaction.atomic():
-                self.perform_create(serializer)
+        self.perform_create(serializer)
                 for i, uploaded in enumerate(uploads):
                     pkg_index = index_list[i] if i < len(index_list) else 0
                     OrderImage.objects.create(
@@ -336,8 +336,8 @@ class OrderDetailView(UUIDLookupMixin, generics.RetrieveUpdateAPIView):
 
         if self.request.method in ('GET', 'HEAD', 'OPTIONS'):
             if not is_owner and not admin:
-                self.permission_denied(self.request)
-            return obj
+            self.permission_denied(self.request)
+        return obj
 
         # Mise à jour : admin, ou propriétaire avant paiement / sans colis.
         if admin:
@@ -955,20 +955,20 @@ class ParcelGroupView(APIView):
                         status=status.HTTP_404_NOT_FOUND
                     )
                 if not user_owns_parcel(user, parcel):
-                    return Response(
-                        {"detail": f"Le colis {tn} n'appartient pas à l'utilisateur."},
-                        status=status.HTTP_403_FORBIDDEN
-                    )
-                if parcel.status not in eligible_statuses:
-                    return Response(
+                        return Response(
+                            {"detail": f"Le colis {tn} n'appartient pas à l'utilisateur."},
+                            status=status.HTTP_403_FORBIDDEN
+                        )
+                    if parcel.status not in eligible_statuses:
+                        return Response(
                         {
                             "detail": (
                                 f"Le colis {tn} n'est pas éligible au groupage "
                                 "(doit être « Arrivé à l'entrepôt »)."
                             )
                         },
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
+                            status=status.HTTP_400_BAD_REQUEST
+                        )
                 already_grouped = Consolidation.objects.filter(
                     status__in=['pending', 'processing'],
                     parcels=parcel,
@@ -1020,7 +1020,7 @@ class ParcelGroupView(APIView):
         response_serializer = ConsolidationSerializer(
             consolidation, context={'request': request}
         )
-        return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+            return Response(response_serializer.data, status=status.HTTP_201_CREATED)
 
 
 class ConsolidationListView(generics.ListAPIView):
@@ -1112,8 +1112,8 @@ class ConsolidationDetailView(UUIDLookupMixin, generics.RetrieveUpdateAPIView):
 
         if self.request.method in ('GET', 'HEAD', 'OPTIONS'):
             if not is_owner and not admin:
-                self.permission_denied(self.request)
-            return obj
+            self.permission_denied(self.request)
+        return obj
 
         if admin:
             return obj
@@ -1304,7 +1304,7 @@ class ParcelBulkImportView(APIView):
                     parcel = None
                     if tracking:
                         parcel = Parcel.objects.filter(
-                            tracking_number=tracking,
+                        tracking_number=tracking,
                         ).first()
                     if parcel is None and supplier_tracking:
                         parcel = Parcel.objects.filter(
@@ -1343,7 +1343,7 @@ class ParcelBulkImportView(APIView):
                         parcel.order = order
                     if order_sequence and parcel.order_sequence != order_sequence:
                         parcel.order_sequence = order_sequence
-                    parcel.save()
+                        parcel.save()
 
                     if created:
                         created_count += 1
