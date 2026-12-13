@@ -113,7 +113,7 @@ class SupportMessage(PublicUUIDModel):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ['created_at']
+        ordering = ['created_at', 'pk']
         verbose_name = _('Message support')
         verbose_name_plural = _('Messages support')
 

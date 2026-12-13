@@ -999,14 +999,17 @@ class SupportChatView(APIView):
                 | Q(city__icontains=search)
                 | Q(support_followup__note__icontains=search)
             )
+        # Chronologique (dernier message en premier), pas alphabétique.
+        # Les clients sans message passent après ceux qui ont une activité.
         qs = qs.order_by(
             '-pinned_flag',
             '-unread_count',
             F('support_followup__needs_followup').desc(nulls_last=True),
             F('last_message_at').desc(nulls_last=True),
+            '-messages_count',
             'full_name',
             'email',
-        )[:60]
+        )[:100]
 
         threads = []
         unread_total = 0
@@ -1017,7 +1020,7 @@ class SupportChatView(APIView):
             last_msg = (
                 SupportMessage.objects.filter(client=u)
                 .select_related('sender', 'client')
-                .order_by('-created_at')
+                .order_by('-created_at', '-pk')
                 .first()
             )
             followup_obj = getattr(u, 'support_followup', None)
@@ -1069,14 +1072,19 @@ class SupportChatView(APIView):
         if err is not None:
             return err
 
-        if is_app_admin(request.user):
-            SupportMessage.objects.filter(
-                client=client, sender=client, is_read=False
-            ).update(is_read=True)
-        else:
-            SupportMessage.objects.filter(
-                client=client, is_read=False
-            ).exclude(sender=client).update(is_read=True)
+        # mark_read=0 : lecture seule (badges accueil) sans consommer les non-lus.
+        mark_read_raw = (request.query_params.get('mark_read') or '1').strip().lower()
+        mark_read = mark_read_raw not in ('0', 'false', 'no', 'off')
+
+        if mark_read:
+            if is_app_admin(request.user):
+                SupportMessage.objects.filter(
+                    client=client, sender=client, is_read=False
+                ).update(is_read=True)
+            else:
+                SupportMessage.objects.filter(
+                    client=client, is_read=False
+                ).exclude(sender=client).update(is_read=True)
 
         qs = SupportMessage.objects.filter(client=client).select_related(
             'sender', 'client', 'reply_to', 'reply_to__sender'
@@ -1107,12 +1115,13 @@ class SupportChatView(APIView):
         except (TypeError, ValueError):
             page_size = 100
         total = qs.count()
-        ordered = qs.order_by('created_at')
+        # Ordre chronologique strict (ancien → récent), pk en tie-break.
+        ordered = qs.order_by('created_at', 'pk')
         if total > page_size:
             recent_ids = list(
-                qs.order_by('-created_at').values_list('pk', flat=True)[:page_size]
+                qs.order_by('-created_at', '-pk').values_list('pk', flat=True)[:page_size]
             )
-            ordered = qs.filter(pk__in=recent_ids).order_by('created_at')
+            ordered = qs.filter(pk__in=recent_ids).order_by('created_at', 'pk')
         return Response(
             {
                 'client_id': client.pk,

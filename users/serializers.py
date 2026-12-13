@@ -102,6 +102,9 @@ class UserSerializer(serializers.ModelSerializer):
     invoices_to_pay_count = serializers.IntegerField(
         read_only=True, required=False, default=0
     )
+    support_unread_count = serializers.IntegerField(
+        read_only=True, required=False, default=0
+    )
     admin_permissions = serializers.SerializerMethodField()
     service_percentages = serializers.SerializerMethodField()
     last_salary_payment = serializers.SerializerMethodField()
@@ -116,6 +119,7 @@ class UserSerializer(serializers.ModelSerializer):
             'orders_count', 'parcels_count',
             'parcels_received_count', 'parcels_sent_count',
             'invoices_to_pay_count',
+            'support_unread_count',
             'admin_permissions',
             'service_percentages',
             'worker_status',
@@ -130,6 +134,7 @@ class UserSerializer(serializers.ModelSerializer):
             'orders_count', 'parcels_count',
             'parcels_received_count', 'parcels_sent_count',
             'invoices_to_pay_count',
+            'support_unread_count',
             'admin_permissions',
             'service_percentages',
             'worker_status',

@@ -6,7 +6,7 @@ from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
-from django.db.models import Q, Count, Exists, OuterRef, Prefetch
+from django.db.models import Q, Count, Exists, F, OuterRef, Prefetch
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
@@ -448,6 +448,25 @@ class UserProfileView(APIView):
             status__in=('quoted', 'awaiting_payment'),
         ).count()
         user.invoices_to_pay_count = unpaid_orders + unpaid_expeditions
+
+        from reports.models import SupportMessage
+
+        if is_app_admin(request.user):
+            # Messages clients non lus (destinés au support).
+            user.support_unread_count = SupportMessage.objects.filter(
+                is_read=False,
+                client__role__in=CLIENT_ROLES,
+                sender_id=F('client_id'),
+            ).count()
+        else:
+            user.support_unread_count = (
+                SupportMessage.objects.filter(
+                    client_id=request.user.pk,
+                    is_read=False,
+                )
+                .exclude(sender_id=request.user.pk)
+                .count()
+            )
         return user
 
     def get(self, request):
