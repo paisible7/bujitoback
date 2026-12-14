@@ -9,16 +9,19 @@ Critères (tous requis) :
   - is_active=True
   - email non déjà anonymisé
   - pas de connexion depuis N jours (ou jamais connecté et inscrit depuis N jours)
-  - aucun order / consolidation / shop_order / payment lié
+  - aucun order / consolidation / expédition / shop_order / payment lié
 
 Les comptes avec historique métier sont conservés (compta / suivi colis).
 """
 from datetime import timedelta
 
 from django.core.management.base import BaseCommand
-from django.db.models import Count, Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
+from parcels.models import Consolidation, ExpeditionRequest as Expedition, Order
+from payments.models import Payment
+from shop.models import ShopOrder
 from users.account_deletion import anonymize_and_deactivate
 from users.models import CustomUser
 from users.roles import CLIENT_ROLES
@@ -54,21 +57,19 @@ class Command(BaseCommand):
         limit = max(0, int(options['limit']))
         cutoff = timezone.now() - timedelta(days=days)
 
+        # Exists() plutôt que Count() : pas de jointures multipliées entre
+        # relations inverses (lent et faux sur de gros volumes).
+        def has(model, **extra):
+            return Exists(model.objects.filter(user=OuterRef('pk'), **extra))
+
         qs = (
             CustomUser.objects.filter(role__in=CLIENT_ROLES, is_active=True)
             .exclude(email__iendswith='@deleted.invalid')
-            .annotate(
-                orders_n=Count('orders', distinct=True),
-                consolidations_n=Count('consolidations', distinct=True),
-                shop_orders_n=Count('shop_orders', distinct=True),
-                payments_n=Count('payment_set', distinct=True),
-            )
-            .filter(
-                orders_n=0,
-                consolidations_n=0,
-                shop_orders_n=0,
-                payments_n=0,
-            )
+            .exclude(has(Order))
+            .exclude(has(Consolidation))
+            .exclude(has(Expedition))
+            .exclude(has(ShopOrder))
+            .exclude(has(Payment))
             .filter(
                 Q(last_login__lt=cutoff)
                 | Q(last_login__isnull=True, date_joined__lt=cutoff)
