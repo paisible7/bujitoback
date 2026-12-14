@@ -8,7 +8,9 @@ Critères (tous requis) :
   - rôle client
   - is_active=True
   - email non déjà anonymisé
-  - pas de connexion depuis N jours (ou jamais connecté et inscrit depuis N jours)
+  - inscrit depuis plus de N jours
+  - aucune connexion NI renouvellement de session (OutstandingToken)
+    depuis N jours
   - aucun order / consolidation / expédition / shop_order / payment lié
 
 Les comptes avec historique métier sont conservés (compta / suivi colis).
@@ -18,6 +20,8 @@ from datetime import timedelta
 from django.core.management.base import BaseCommand
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
+
+from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
 
 from parcels.models import Consolidation, ExpeditionRequest as Expedition, Order
 from payments.models import Payment
@@ -70,10 +74,18 @@ class Command(BaseCommand):
             .exclude(has(Expedition))
             .exclude(has(ShopOrder))
             .exclude(has(Payment))
-            .filter(
-                Q(last_login__lt=cutoff)
-                | Q(last_login__isnull=True, date_joined__lt=cutoff)
+            # Activité réelle : chaque connexion ET chaque renouvellement de
+            # session (rotation des refresh tokens) crée un OutstandingToken.
+            # last_login seul ne suffit pas (il n'était pas renseigné en JWT).
+            .exclude(
+                Exists(
+                    OutstandingToken.objects.filter(
+                        user=OuterRef('pk'), created_at__gte=cutoff
+                    )
+                )
             )
+            .filter(date_joined__lt=cutoff)
+            .filter(Q(last_login__isnull=True) | Q(last_login__lt=cutoff))
             .order_by('date_joined')
         )
 

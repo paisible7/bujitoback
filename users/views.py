@@ -125,6 +125,9 @@ class CustomTokenObtainPairView(TokenObtainPairView):
 
 def _jwt_auth_payload(user) -> dict:
     """Réponse commune login / register / Google."""
+    from django.contrib.auth.models import update_last_login
+
+    update_last_login(None, user)
     refresh = RefreshToken.for_user(user)
     return {
         'refresh': str(refresh),
