@@ -598,6 +598,11 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             )
 
         self.user = user
+        # validate() est redéfini sans super() : UPDATE_LAST_LOGIN de SimpleJWT
+        # n'est donc pas appliqué, on renseigne last_login ici.
+        from django.contrib.auth.models import update_last_login
+
+        update_last_login(None, user)
         refresh = self.get_token(user)
         data = {
             'refresh': str(refresh),
