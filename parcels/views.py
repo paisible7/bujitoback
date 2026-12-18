@@ -246,18 +246,26 @@ class OrderListCreateView(generics.ListCreateAPIView):
                     .annotate(_has_completed_payment=Exists(paid_qs))
                     .filter(_has_completed_payment=False)
                 )
+            elif status_filter in {'ordered', 'commande', 'commanded'}:
+                # Payée par le client, pas encore passée chez le fournisseur.
+                queryset = queryset.annotate(
+                    _has_completed_payment=Exists(paid_qs),
+                ).filter(
+                    _has_completed_payment=True,
+                    supplier_ordered_at__isnull=True,
+                )
             elif status_filter in {
-                'ordered',
-                'commande',
-                'commanded',
                 'validated',
                 'paid_validated',
                 'commande_validee',
             }:
-                # Payée par le client (= commandée).
+                # Payée puis validée par l'admin (commande passée au fournisseur).
                 queryset = queryset.annotate(
                     _has_completed_payment=Exists(paid_qs),
-                ).filter(_has_completed_payment=True)
+                ).filter(
+                    _has_completed_payment=True,
+                    supplier_ordered_at__isnull=False,
+                )
             else:
                 queryset = queryset.filter(status=status_filter)
         return queryset
@@ -2491,3 +2499,132 @@ class ShipmentBatchBulkStatusView(APIView):
             "missing": missing,
             "status": new_status,
         }, status=status.HTTP_200_OK)
+
+
+class OrderSupplierValidateView(APIView):
+    """
+    Admin : marque une commande payée comme passée chez le fournisseur
+    (filtre « Validé »), ou annule ce marquage avec {"validated": false}.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        from django.utils import timezone
+
+        if not is_app_admin(request.user):
+            return Response({"detail": "Accès refusé."}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            order = resolve_uuid_or_pk(Order.objects.all(), pk)
+        except (Order.DoesNotExist, ValueError, TypeError):
+            return Response({"detail": "Commande introuvable."}, status=status.HTTP_404_NOT_FOUND)
+
+        raw = request.data.get('validated', True)
+        validated = str(raw).strip().lower() not in {'false', '0', 'no', ''}
+
+        if validated:
+            if not order.payments.filter(status='completed').exists():
+                return Response(
+                    {"detail": "La commande doit être payée avant d'être validée."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if order.supplier_ordered_at is None:
+                order.supplier_ordered_at = timezone.now()
+                order.save(update_fields=['supplier_ordered_at'])
+        elif order.supplier_ordered_at is not None:
+            order.supplier_ordered_at = None
+            order.save(update_fields=['supplier_ordered_at'])
+
+        return Response(
+            OrderSerializer(order, context={'request': request}).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class ExpeditionPaidAtOfficeView(APIView):
+    """
+    Admin : le client a payé l'expédition / le groupage au bureau (espèces).
+    Crée un paiement confirmé (visible en comptabilité) ; le signal de paiement
+    passe l'expédition en « payée » et notifie le client.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        import uuid as uuid_lib
+        from decimal import Decimal
+
+        from payments.models import PaymentMethod
+
+        if not is_app_admin(request.user):
+            return Response({"detail": "Accès refusé."}, status=status.HTTP_403_FORBIDDEN)
+
+        with transaction.atomic():
+            try:
+                exp = resolve_uuid_or_pk(
+                    ExpeditionRequest.objects.select_for_update(),
+                    pk,
+                )
+            except (ExpeditionRequest.DoesNotExist, ValueError, TypeError):
+                return Response({"detail": "Expédition introuvable."}, status=status.HTTP_404_NOT_FOUND)
+
+            if exp.payments.filter(status='completed').exists() or exp.status == 'paid':
+                return Response(
+                    {"detail": "Cette expédition est déjà payée."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            if exp.status != 'awaiting_payment':
+                return Response(
+                    {"detail": "Cette expédition n'attend pas de paiement."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            total = Decimal(str(exp.total_due_now or 0)).quantize(Decimal('0.01'))
+            if total <= 0:
+                return Response(
+                    {"detail": "Montant de l'expédition invalide."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            # Méthode interne, inactive : n'apparaît jamais dans le checkout client.
+            method, _ = PaymentMethod.objects.get_or_create(
+                code='cash',
+                defaults={'name': 'Espèces (bureau)', 'is_active': False},
+            )
+            meta = {
+                'type': 'expedition',
+                'expedition_id': exp.pk,
+                'mode': exp.mode,
+                'was_grouped': bool(exp.was_grouped),
+                'grouping_fee': str(exp.grouping_fee or Decimal('0.00')),
+                'amount_usd': str(total),
+                'service_amount_usd': str(total),
+                'service_amount': str(total),
+                'processing_fee': '0.00',
+                'processing_fee_rate': '0',
+                'exchange_rate': '1',
+                'currency': 'USD',
+                'paid_at_office': True,
+                'confirmed_by': request.user.pk,
+            }
+            # Paiements en ligne abandonnés : remplacés par l'encaissement bureau.
+            exp.payments.filter(status__in=['pending', 'processing']).update(status='cancelled')
+            payment = Payment.objects.create(
+                user=exp.user,
+                expedition=exp,
+                amount=total,
+                currency='USD',
+                method=method,
+                reference=f"EXP-{uuid_lib.uuid4().hex[:10].upper()}",
+                status='completed',
+                provider_raw_response=meta,
+            )
+
+        exp.refresh_from_db()
+        return Response(
+            {
+                'payment_id': str(getattr(payment, 'uuid', '') or payment.pk),
+                'reference': payment.reference,
+                'expedition': ExpeditionRequestSerializer(exp).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )

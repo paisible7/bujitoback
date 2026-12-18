@@ -410,7 +410,7 @@ class ParcelProvisioningTests(TestCase):
         order.refresh_from_db()
         self.assertEqual(order.status, "processing")
 
-    def test_warehouse_arrival_notifies_client_and_admins(self):
+    def test_warehouse_arrival_notifies_client_only(self):
         from .models import Parcel
 
         order = Order.objects.create(
@@ -434,9 +434,8 @@ class ParcelProvisioningTests(TestCase):
         client_call = self.signal_notification.call_args
         self.assertEqual(client_call.args[0], self.user)
         self.assertIn("entrepôt", client_call.args[1])
-        self.signal_admin_notification.assert_called()
-        admin_call = self.signal_admin_notification.call_args
-        self.assertIn("entrepôt", admin_call.args[0])
+        # C'est l'admin qui enregistre l'arrivée : pas de notification admin.
+        self.signal_admin_notification.assert_not_called()
 
     def test_warehouse_arrival_notifies_via_phone_without_order(self):
         from .models import Parcel
@@ -460,7 +459,7 @@ class ParcelProvisioningTests(TestCase):
         self.signal_notification.assert_called()
         self.assertEqual(self.signal_notification.call_args.args[0], client)
         self.assertIn("entrepôt", self.signal_notification.call_args.args[1])
-        self.signal_admin_notification.assert_called()
+        self.signal_admin_notification.assert_not_called()
 
     def test_generated_parcels_become_groupable_after_arrival(self):
         order = Order.objects.create(

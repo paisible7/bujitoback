@@ -96,18 +96,14 @@ def _notify_client_parcel_content(
 
 
 def _notify_warehouse_arrival(parcel: Parcel, *, user=None) -> None:
-    """Notifie client (si connu) + admins de l'arrivée entrepôt."""
+    """Notifie le client (si connu) de l'arrivée entrepôt.
+
+    Pas de notification admin : c'est l'admin qui enregistre l'arrivée.
+    """
     from .ownership import resolve_parcel_owner
 
     tracking = parcel.tracking_number or str(parcel.pk)
     owner = user or resolve_parcel_owner(parcel)
-    client_label = (
-        (getattr(owner, "email", None) if owner is not None else None)
-        or (getattr(owner, "full_name", None) if owner is not None else None)
-        or (parcel.client_name or "").strip()
-        or (parcel.client_phone or "").strip()
-        or "—"
-    )
     if owner is not None:
         _notify_client_parcel_content(
             parcel,
@@ -118,24 +114,6 @@ def _notify_warehouse_arrival(parcel: Parcel, *, user=None) -> None:
             ),
             action="arrived",
             user=owner,
-        )
-    try:
-        notify_admins(
-            "Colis arrivé à l'entrepôt",
-            f"Colis {tracking} ({client_label}) réceptionné à l'entrepôt.",
-            type="parcel",
-            reference_id=parcel.pk,
-            data={
-                "type": "parcel",
-                "reference_id": str(parcel.pk),
-                "action": "arrived",
-                "tracking_number": tracking,
-            },
-        )
-    except Exception:
-        logger.exception(
-            "Échec notification admin arrivée entrepôt colis %s",
-            parcel.pk,
         )
 
 

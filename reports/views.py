@@ -1418,3 +1418,40 @@ class SupportAutoMessageRunDueView(APIView):
         )
         result = run_due_scheduled_auto_messages(force=force)
         return Response(result)
+
+
+class AdminBadgesView(APIView):
+    """
+    Badges de l'accueil admin : identifiants des éléments qui attendent une
+    action. L'app retire ceux que l'admin a déjà ouverts sur son appareil.
+    """
+
+    permission_classes = [IsAuthenticated, IsAppAdmin]
+    LIMIT = 500
+
+    def get(self, request):
+        orders = (
+            Order.objects.filter(origin=Order.ORIGIN_BUJITO, quote_ready=False)
+            .exclude(status='cancelled')
+            .order_by('-order_date')
+            .values_list('uuid', flat=True)[: self.LIMIT]
+        )
+        # Paiements à vérifier à la main : preuve / QR envoyé, ou paiement
+        # hors page SasPay. Les checkouts SasPay abandonnés n'y figurent pas.
+        payments = (
+            Payment.objects.filter(status__in=['pending', 'processing'])
+            .filter(
+                (Q(proof_image__isnull=False) & ~Q(proof_image=''))
+                | (Q(qr_image__isnull=False) & ~Q(qr_image=''))
+                | Q(payment_url__isnull=True)
+                | Q(payment_url='')
+            )
+            .order_by('-created_at')
+            .values_list('uuid', flat=True)[: self.LIMIT]
+        )
+        return Response(
+            {
+                'orders_needs_quote': [str(u) for u in orders],
+                'payments_to_review': [str(u) for u in payments],
+            }
+        )

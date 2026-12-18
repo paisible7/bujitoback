@@ -6,6 +6,7 @@ from .models import Order, Parcel, Consolidation, ConsolidationParcelDecision, O
 from users.serializers import UserSerializer # Pour inclure les détails de l'utilisateur si nécessaire
 from .media_urls import absolute_media_url
 from .ownership import user_owns_parcel
+from users.roles import is_app_admin
 from .quote_utils import (
     parse_product_items,
     dump_product_items,
@@ -22,6 +23,7 @@ class ParcelSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
     package_photo = serializers.SerializerMethodField()
     package_photos = serializers.SerializerMethodField()
     user_email = serializers.SerializerMethodField()
+    user_id = serializers.SerializerMethodField()
     was_grouped = serializers.SerializerMethodField()
     group_id = serializers.SerializerMethodField()
     mco_code = serializers.SerializerMethodField()
@@ -42,7 +44,7 @@ class ParcelSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
             'volume_cbm',
             'warehouse_number', 'china_arrival_date', 'description',
             'image', 'package_photo', 'package_photos', 'last_updated', 'order',
-            'user_email', 'was_grouped', 'group_id', 'mco_code', 'mco_status',
+            'user_email', 'user_id', 'was_grouped', 'group_id', 'mco_code', 'mco_status',
             'pending_expedition_id',
             'pending_expedition_status',
             'pending_expedition_mode',
@@ -182,6 +184,17 @@ class ParcelSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
         if obj.order_id and obj.order:
             return obj.order.user.email
         return None
+
+    def get_user_id(self, obj):
+        """Admin : client du colis (lien vers son chat support)."""
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if user is None or not is_app_admin(user):
+            return None
+        from .ownership import resolve_parcel_owner
+
+        owner = resolve_parcel_owner(obj)
+        return owner.pk if owner is not None else None
 
     def _all_image_urls(self, obj):
         request = self.context.get('request')
@@ -390,7 +403,7 @@ class OrderSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
         fields = (
             'id', 'user', 'user_email', 'user_full_name', 'order_date', 'origin', 'status',
             'total_amount', 'withdrawal_fee', 'commission_fee', 'quote_ready',
-            'expected_parcel_count', 'payment_completed',
+            'expected_parcel_count', 'payment_completed', 'supplier_ordered_at',
             'client_name', 'client_phone', 'country', 'city',
             'product_links', 'product_links_list', 'product_items', 'packages',
             'quantity', 'comment',
@@ -403,6 +416,7 @@ class OrderSerializer(PublicUUIDSerializerMixin, serializers.ModelSerializer):
             'total_amount',
             'quote_ready',
             'expected_parcel_count',
+            'supplier_ordered_at',
         )
 
     def get_product_items(self, obj):

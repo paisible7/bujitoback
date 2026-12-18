@@ -20,6 +20,8 @@ from .views import (
     ExpeditionQuoteView,
     ExpeditionListCreateView,
     ExpeditionDetailView,
+    ExpeditionPaidAtOfficeView,
+    OrderSupplierValidateView,
 )
 
 urlpatterns = [
@@ -27,6 +29,11 @@ urlpatterns = [
     # pk = UUID public (ou PK entière en secours) via UUIDLookupMixin / resolve_uuid_or_pk
     path('orders/', OrderListCreateView.as_view(), name='order-list-create'),
     path('orders/<str:pk>/', OrderDetailView.as_view(), name='order-detail'),
+    path(
+        'orders/<str:pk>/supplier-validate/',
+        OrderSupplierValidateView.as_view(),
+        name='order-supplier-validate',
+    ),
 
     # URL pour l'import bulk
     path('parcels/bulk/', ParcelBulkImportView.as_view(), name='parcel-bulk-import'),
@@ -44,6 +51,11 @@ urlpatterns = [
     path('expeditions/quote/', ExpeditionQuoteView.as_view(), name='expedition-quote'),
     path('expeditions/', ExpeditionListCreateView.as_view(), name='expedition-list-create'),
     path('expeditions/<str:pk>/', ExpeditionDetailView.as_view(), name='expedition-detail'),
+    path(
+        'expeditions/<str:pk>/paid-at-office/',
+        ExpeditionPaidAtOfficeView.as_view(),
+        name='expedition-paid-at-office',
+    ),
 
     # Lots MCO
     path('shipments/', ShipmentBatchListCreateView.as_view(), name='shipment-list-create'),

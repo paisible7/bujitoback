@@ -5,6 +5,7 @@ from .views import (
     AdminAccountingExpenseDetailView,
     AdminAccountingExpensesView,
     AdminAccountingView,
+    AdminBadgesView,
     AdminClientServiceView,
     AdminStatsView,
     SupportAutoMessageDetailView,
@@ -19,6 +20,7 @@ from .views import (
 
 urlpatterns = [
     path('stats/', AdminStatsView.as_view(), name='admin-stats'),
+    path('badges/', AdminBadgesView.as_view(), name='admin-badges'),
     path('accounting/', AdminAccountingView.as_view(), name='admin-accounting'),
     path(
         'accounting/expenses/',

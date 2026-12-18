@@ -44,6 +44,12 @@ class Order(PublicUUIDModel):
         verbose_name=_("Frais de commission"),
     )
     quote_ready = models.BooleanField(default=False, verbose_name=_("Devis établi"))
+    # Admin : commande passée chez le fournisseur après paiement (filtre « Validé »).
+    supplier_ordered_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_("Commande validée chez le fournisseur le"),
+    )
     expected_parcel_count = models.PositiveSmallIntegerField(
         default=1,
         validators=[MinValueValidator(1), MaxValueValidator(100)],
